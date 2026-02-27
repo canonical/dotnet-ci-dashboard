@@ -16,10 +16,22 @@
     <ImportMap />
     <link rel="icon" type="image/png" href="favicon.png" />
     <HeadOutlet />
+    <script>
+        // Apply theme immediately before any rendering
+        (function() {
+            const savedTheme = localStorage.getItem('theme-preference');
+            const isDark = savedTheme === 'dark';
+            if (isDark) {
+                document.documentElement.classList.add('dark');
+                document.documentElement.setAttribute('data-theme', 'dark');
+            }
+        })();
+    </script>
 </head>
 
 <body>
     <Routes />
+    <script src="js/theme.js"></script>
     <script src="@Assets["_framework/blazor.web.js"]"></script>
 </body>
 

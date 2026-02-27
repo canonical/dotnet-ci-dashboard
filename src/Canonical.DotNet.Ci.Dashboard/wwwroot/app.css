@@ -3,6 +3,15 @@
 html, body {
     font-family: 'Ubuntu', 'Helvetica Neue', Helvetica, Arial, sans-serif;
     color: #333333;
+    background-color: #FFFFFF;
+    transition: background-color 0.3s ease, color 0.3s ease;
+}
+
+/* Dark mode */
+[data-theme="dark"] html,
+[data-theme="dark"] body {
+    background-color: #1a1a1a;
+    color: #E5E5E5;
 }
 
 a, .btn-link {
@@ -11,6 +20,15 @@ a, .btn-link {
 
 a:hover {
     color: #C7461B;
+}
+
+[data-theme="dark"] a,
+[data-theme="dark"] .btn-link {
+    color: #FF6E42;
+}
+
+[data-theme="dark"] a:hover {
+    color: #E95420;
 }
 
 .btn-primary {

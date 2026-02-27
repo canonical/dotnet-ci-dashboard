@@ -4,6 +4,7 @@
 :root {
     --ubuntu-orange: #E95420;
     --ubuntu-orange-dark: #C7461B;
+    --ubuntu-orange-light: #FF6E42;
     --canonical-aubergine: #77216F;
     --canonical-aubergine-mid: #5E2750;
     --canonical-aubergine-dark: #2C001E;
@@ -12,6 +13,31 @@
     --ubuntu-mid-grey: #CDCDCD;
     --ubuntu-dark-grey: #333333;
     --ubuntu-white: #FFFFFF;
+    
+    /* Theme-aware colors */
+    --bg-primary: #FFFFFF;
+    --bg-secondary: #F7F7F7;
+    --bg-tertiary: #FFFFFF;
+    --text-primary: #333333;
+    --text-secondary: #5E2750;
+    --border-color: #CDCDCD;
+    --border-color-light: #E0E0E0;
+    --card-bg: #FFFFFF;
+    --header-bg: #77216F;
+    --header-text: #FFFFFF;
+}
+
+[data-theme="dark"] {
+    --bg-primary: #1a1a1a;
+    --bg-secondary: #252525;
+    --bg-tertiary: #2a2a2a;
+    --text-primary: #E5E5E5;
+    --text-secondary: #AEA79F;
+    --border-color: #404040;
+    --border-color-light: #333333;
+    --card-bg: #2a2a2a;
+    --header-bg: #2C001E;
+    --header-text: #E5E5E5;
 }
 
 .dashboard-container {
@@ -19,8 +45,9 @@
     margin: 0 auto;
     padding: 20px;
     font-family: 'Ubuntu', system-ui, -apple-system, sans-serif;
-    background-color: var(--ubuntu-white);
-    color: var(--ubuntu-dark-grey);
+    background-color: var(--bg-primary);
+    color: var(--text-primary);
+    transition: all 0.3s ease;
 }
 
 .header {
@@ -35,8 +62,12 @@
 .header h1 {
     margin: 0;
     font-size: 32px;
-    color: var(--canonical-aubergine-dark);
+    color: var(--text-primary);
     font-weight: 300;
+}
+
+[data-theme="dark"] .header h1 {
+    color: var(--ubuntu-orange-light);
 }
 
 .btn-refresh {
@@ -66,7 +97,7 @@
     gap: 30px;
     margin-bottom: 30px;
     padding: 20px;
-    background-color: var(--ubuntu-light-grey);
+    background-color: var(--bg-secondary);
     border-radius: 4px;
     border-left: 4px solid var(--ubuntu-orange);
     flex-wrap: wrap;
@@ -74,13 +105,17 @@
 
 .info-item {
     font-size: 14px;
-    color: var(--ubuntu-dark-grey);
+    color: var(--text-primary);
 }
 
 .info-item a {
     color: var(--ubuntu-orange);
     text-decoration: none;
     font-weight: 500;
+}
+
+[data-theme="dark"] .info-item a {
+    color: var(--ubuntu-orange-light);
 }
 
 .info-item a:hover {
@@ -130,16 +165,16 @@
 }
 
 .header-cell {
-    background-color: var(--canonical-aubergine);
+    background-color: var(--header-bg);
     font-weight: 500;
     font-size: 14px;
-    color: var(--ubuntu-white);
+    color: var(--header-text);
     border: none;
 }
 
 .build-cell {
-    background-color: var(--ubuntu-white);
-    border: 2px solid var(--ubuntu-mid-grey);
+    background-color: var(--card-bg);
+    border: 2px solid var(--border-color);
     display: flex;
     flex-direction: column;
     align-items: center;
@@ -152,9 +187,18 @@
     box-shadow: 0 4px 12px rgba(94, 39, 80, 0.15);
 }
 
+[data-theme="dark"] .build-cell:hover {
+    box-shadow: 0 4px 12px rgba(233, 84, 32, 0.3);
+}
+
 .build-cell.status-success {
     border-color: #38B44A;
     background-color: #F0FFF4;
+}
+
+[data-theme="dark"] .build-cell.status-success {
+    background-color: #1a3320;
+    border-color: #38B44A;
 }
 
 .build-cell.status-failure {
@@ -162,10 +206,19 @@
     background-color: #FFF5F0;
 }
 
+[data-theme="dark"] .build-cell.status-failure {
+    background-color: #3a1f1a;
+    border-color: var(--ubuntu-orange);
+}
+
 .build-cell.status-inprogress {
     border-color: var(--canonical-aubergine-mid);
     background-color: #F9F4F8;
     animation: pulse 2s ease-in-out infinite;
+}
+
+[data-theme="dark"] .build-cell.status-inprogress {
+    background-color: #2a1a28;
 }
 
 @keyframes pulse {
@@ -179,13 +232,13 @@
 
 .build-cell.status-queued {
     border-color: var(--ubuntu-warm-grey);
-    background-color: var(--ubuntu-light-grey);
+    background-color: var(--bg-secondary);
 }
 
 .build-cell.status-cancelled,
 .build-cell.status-skipped {
     border-color: var(--ubuntu-warm-grey);
-    background-color: var(--ubuntu-light-grey);
+    background-color: var(--bg-secondary);
     opacity: 0.6;
 }
 
@@ -195,7 +248,7 @@
 
 .build-duration {
     font-size: 12px;
-    color: var(--canonical-aubergine-mid);
+    color: var(--text-secondary);
     font-weight: 500;
 }
 
@@ -204,6 +257,10 @@
     color: var(--ubuntu-orange);
     text-decoration: none;
     font-weight: 500;
+}
+
+[data-theme="dark"] .build-link a {
+    color: var(--ubuntu-orange-light);
 }
 
 .build-link a:hover {
@@ -220,21 +277,26 @@
     margin-bottom: 20px;
 }
 
+[data-theme="dark"] .error-message {
+    background-color: #3a1f1a;
+    color: var(--ubuntu-orange-light);
+}
+
 .loading,
 .no-data {
     padding: 40px;
     text-align: center;
-    color: var(--ubuntu-warm-grey);
+    color: var(--text-secondary);
     font-size: 16px;
 }
 
 .footer {
     text-align: right;
     font-size: 12px;
-    color: var(--ubuntu-warm-grey);
+    color: var(--text-secondary);
     margin-top: 20px;
     padding-top: 15px;
-    border-top: 2px solid var(--ubuntu-light-grey);
+    border-top: 2px solid var(--border-color-light);
 }
 
 @media (max-width: 1024px) {

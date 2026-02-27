@@ -2,15 +2,24 @@
     position: relative;
     display: flex;
     flex-direction: column;
+    min-height: 100vh;
 }
 
 main {
     flex: 1;
+    background-color: var(--bg-primary);
+    transition: background-color 0.3s ease;
 }
 
 .sidebar {
     background-color: #FFFFFF;
     box-shadow: 2px 0 4px rgba(0, 0, 0, 0.05);
+    transition: background-color 0.3s ease;
+}
+
+[data-theme="dark"] .sidebar {
+    background-color: #1a1a1a;
+    box-shadow: 2px 0 4px rgba(0, 0, 0, 0.3);
 }
 
 .top-row {
@@ -20,12 +29,25 @@ main {
     height: 3.5rem;
     display: flex;
     align-items: center;
+    gap: 1rem;
+}
+
+[data-theme="dark"] .top-row {
+    background-color: #252525;
+    border-bottom: 1px solid #404040;
 }
 
     .top-row ::deep a, .top-row ::deep .btn-link {
         white-space: nowrap;
         margin-left: 1.5rem;
         text-decoration: none;
+        color: var(--ubuntu-orange);
+        transition: color 0.3s ease;
+    }
+
+    [data-theme="dark"] .top-row ::deep a, 
+    [data-theme="dark"] .top-row ::deep .btn-link {
+        color: var(--ubuntu-orange-light);
     }
 
     .top-row ::deep a:hover, .top-row ::deep .btn-link:hover {
