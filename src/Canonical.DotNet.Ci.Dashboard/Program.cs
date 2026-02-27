@@ -1,3 +1,4 @@
+using System.Net.Sockets;
 using Canonical.DotNet.Ci.Dashboard.Components;
 using Canonical.DotNet.Ci.Dashboard.Services;
 
@@ -13,6 +14,30 @@ builder.Services.Configure<GitHubSettings>(
 
 // Register HttpClient for GitHub API
 builder.Services.AddHttpClient<GitHubActionsService>();
+builder.Services.AddHttpClient<GitHubReposService>();
+
+// Register HttpClient for Snap Store API (Unix domain socket)
+builder.Services.AddHttpClient("SnapStore", client =>
+{
+    client.BaseAddress = new Uri("http://localhost");
+})
+.ConfigurePrimaryHttpMessageHandler(() =>
+{
+    return new SocketsHttpHandler
+    {
+        ConnectCallback = async (context, cancellationToken) =>
+        {
+            var socket = new Socket(AddressFamily.Unix, SocketType.Stream, ProtocolType.Unspecified);
+            var endpoint = new UnixDomainSocketEndPoint("/run/snapd.socket");
+            await socket.ConnectAsync(endpoint, cancellationToken);
+            return new NetworkStream(socket, ownsSocket: true);
+        }
+    };
+});
+
+// Register other services
+builder.Services.AddScoped<SnapStoreService>();
+builder.Services.AddScoped<NetCoreDbgService>();
 
 var app = builder.Build();
 
