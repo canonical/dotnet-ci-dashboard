@@ -8,8 +8,16 @@
 
 <div class="dashboard-container">
     <div class="header">
-        <h1>NetCoreDbg Snap Tracker</h1>
-        <p>Monitor releases and commits for the NetCoreDbg debugger snap</p>
+        <div class="header-content">
+            <div>
+                <h1>NetCoreDbg Snap Tracker</h1>
+                <p>Monitor releases and commits for the NetCoreDbg debugger snap</p>
+            </div>
+            <a href="/netcoredbg-snap/history" class="history-button" data-enhance-nav="false">
+                <i class="bi bi-clock-history"></i>
+                View History
+            </a>
+        </div>
     </div>
 
     @if (isLoading)

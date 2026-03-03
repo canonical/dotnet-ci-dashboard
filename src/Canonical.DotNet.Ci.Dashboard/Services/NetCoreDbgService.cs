@@ -8,6 +8,8 @@ public class NetCoreDbgService
     private readonly SnapStoreService _snapStore;
     private const string UpstreamOwner = "Samsung";
     private const string UpstreamRepo = "netcoredbg";
+    private const string SnapRepoOwner = "canonical";
+    private const string SnapRepoName = "netcoredbg-snap";
     private const string SnapName = "netcoredbg";
 
     public NetCoreDbgService(GitHubReposService gitHubRepos, SnapStoreService snapStore)
@@ -29,5 +31,20 @@ public class NetCoreDbgService
     public Task<SnapStoreInfo> GetSnapStoreInfoAsync()
     {
         return _snapStore.GetSnapInfoAsync(SnapName);
+    }
+
+    public Task<List<GitHubWorkflow>> GetSnapWorkflowsAsync()
+    {
+        return _gitHubRepos.GetWorkflowsAsync(SnapRepoOwner, SnapRepoName);
+    }
+
+    public Task<List<GitHubWorkflowRun>> GetWorkflowRunsAsync(long workflowId, int count = 10)
+    {
+        return _gitHubRepos.GetWorkflowRunsAsync(SnapRepoOwner, SnapRepoName, workflowId, count);
+    }
+
+    public Task<List<GitHubWorkflowJob>> GetWorkflowRunJobsAsync(long runId)
+    {
+        return _gitHubRepos.GetWorkflowRunJobsAsync(SnapRepoOwner, SnapRepoName, runId);
     }
 }

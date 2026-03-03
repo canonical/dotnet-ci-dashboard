@@ -1,3 +1,38 @@
+.header-content > div:first-child {
+    flex: 1;
+}
+
+.history-button {
+    background: var(--ubuntu-orange);
+    color: white;
+    border: none;
+    padding: 0.75rem 1.5rem;
+    border-radius: 4px;
+    cursor: pointer;
+    font-size: 0.95rem;
+    font-weight: 500;
+    display: inline-flex;
+    align-items: center;
+    gap: 0.5rem;
+    transition: all 0.2s;
+    white-space: nowrap;
+    text-decoration: none;
+}
+
+.history-button:hover {
+    background: #C74114;
+    box-shadow: 0 2px 8px rgba(233, 84, 32, 0.3);
+    color: white;
+}
+
+[data-theme="dark"] .history-button {
+    background: #FF6E42;
+}
+
+[data-theme="dark"] .history-button:hover {
+    background: #E95420;
+}
+
 .snap-grid {
     display: grid;
     grid-template-columns: repeat(2, 1fr);
