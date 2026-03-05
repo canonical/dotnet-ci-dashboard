@@ -27,4 +27,7 @@ public class WorkflowRun
 
     [JsonPropertyName("run_number")]
     public int RunNumber { get; set; }
+
+    [JsonPropertyName("run_attempt")]
+    public int RunAttempt { get; set; }
 }

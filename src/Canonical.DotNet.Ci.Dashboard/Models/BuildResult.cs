@@ -11,6 +11,8 @@ public class BuildResult
     public string? ArtifactUrl { get; set; }
     public bool ArtifactExpired { get; set; }
     public long ArtifactSizeInBytes { get; set; }
+    public List<JobAttempt> PreviousAttempts { get; set; } = new();
+    public int TotalAttempts => PreviousAttempts.Count + 1;
 }
 
 public enum BuildStatus

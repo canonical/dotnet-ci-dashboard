@@ -18,6 +18,9 @@ public class WorkflowArtifact
 
     [JsonPropertyName("expired")]
     public bool Expired { get; set; }
+
+    [JsonPropertyName("created_at")]
+    public DateTime CreatedAt { get; set; }
 }
 
 public class WorkflowArtifactsResponse

@@ -68,6 +68,12 @@
                             <div class="matrix-cell build-cell status-@result.Status.ToString().ToLower()">
                                 <div class="build-status">
                                     @GetStatusIcon(result.Status)
+                                    @if (result.PreviousAttempts.Any())
+                                    {
+                                        <span class="attempt-badge" title="@GetAttemptTooltip(result)">
+                                            @result.TotalAttempts×
+                                        </span>
+                                    }
                                 </div>
                                 @if (result.Duration.HasValue)
                                 {
@@ -83,6 +89,30 @@
                                         <a href="@result.ArtifactUrl" target="_blank">Artifacts (@FormatFileSize(result.ArtifactSizeInBytes))</a>
                                     }
                                 </div>
+                                @if (result.PreviousAttempts.Any())
+                                {
+                                    <div class="attempt-history">
+                                        @foreach (var attempt in result.PreviousAttempts)
+                                        {
+                                            <div class="attempt-item">
+                                                <span class="attempt-number">Attempt @attempt.AttemptNumber:</span>
+                                                <span class="attempt-status">@GetStatusIcon(attempt.Status) @attempt.Status</span>
+                                                @if (attempt.Duration.HasValue)
+                                                {
+                                                    <span class="attempt-duration">(@FormatDuration(attempt.Duration.Value))</span>
+                                                }
+                                                <div class="attempt-links">
+                                                    <a href="@attempt.LogUrl" target="_blank">Logs</a>
+                                                    @if (!string.IsNullOrEmpty(attempt.ArtifactUrl))
+                                                    {
+                                                        <span> | </span>
+                                                        <a href="@attempt.ArtifactUrl" target="_blank">Artifacts (@FormatFileSize(attempt.ArtifactSizeInBytes))</a>
+                                                    }
+                                                </div>
+                                            </div>
+                                        }
+                                    </div>
+                                }
                             </div>
                         }
                     </div>
@@ -171,6 +201,22 @@
         return dashboardData?.BuildResults
             .FirstOrDefault(r => r.DotNetVersion == dotnetVersion && r.UbuntuVersion == ubuntuVersion)
             ?? new BuildResult { Status = BuildStatus.Unknown };
+    }
+
+    private string GetAttemptTooltip(BuildResult result)
+    {
+        var lines = new List<string> { $"Total Attempts: {result.TotalAttempts}", "" };
+        
+        foreach (var attempt in result.PreviousAttempts.OrderByDescending(a => a.AttemptNumber))
+        {
+            lines.Add($"Attempt {attempt.AttemptNumber}: {attempt.Status}");
+            if (attempt.Duration.HasValue)
+            {
+                lines.Add($"  Duration: {FormatDuration(attempt.Duration.Value)}");
+            }
+        }
+        
+        return string.Join("\n", lines);
     }
 
     private string GetStatusIcon(BuildStatus status)

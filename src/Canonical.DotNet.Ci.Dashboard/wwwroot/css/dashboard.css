@@ -244,6 +244,74 @@
 
 .build-status {
     font-size: 32px;
+    position: relative;
+    display: flex;
+    align-items: center;
+    gap: 8px;
+}
+
+.attempt-badge {
+    font-size: 11px;
+    padding: 2px 6px;
+    background-color: var(--ubuntu-orange);
+    color: white;
+    border-radius: 10px;
+    font-weight: 500;
+    cursor: help;
+    position: relative;
+}
+
+[data-theme="dark"] .attempt-badge {
+    background-color: var(--ubuntu-orange-light);
+}
+
+.attempt-history {
+    margin-top: 12px;
+    padding-top: 12px;
+    border-top: 1px solid var(--border-color-light);
+    font-size: 11px;
+}
+
+.attempt-item {
+    margin-bottom: 8px;
+    padding: 6px;
+    background-color: var(--bg-secondary);
+    border-radius: 4px;
+    line-height: 1.6;
+}
+
+.attempt-number {
+    font-weight: 500;
+    color: var(--text-primary);
+}
+
+.attempt-status {
+    margin-left: 8px;
+    color: var(--text-secondary);
+}
+
+.attempt-duration {
+    margin-left: 4px;
+    color: var(--text-secondary);
+    font-size: 10px;
+}
+
+.attempt-links {
+    margin-top: 4px;
+}
+
+.attempt-links a {
+    font-size: 11px;
+    color: var(--ubuntu-orange);
+    text-decoration: none;
+}
+
+[data-theme="dark"] .attempt-links a {
+    color: var(--ubuntu-orange-light);
+}
+
+.attempt-links a:hover {
+    text-decoration: underline;
 }
 
 .build-duration {

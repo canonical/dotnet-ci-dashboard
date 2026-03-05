@@ -27,4 +27,7 @@ public class WorkflowJob
 
     [JsonPropertyName("steps")]
     public List<WorkflowJobStep> Steps { get; set; } = new();
+
+    [JsonPropertyName("run_attempt")]
+    public int RunAttempt { get; set; }
 }
