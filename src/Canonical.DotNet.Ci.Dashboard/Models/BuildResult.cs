@@ -9,6 +9,8 @@ public class BuildResult
     public string LogUrl { get; set; } = string.Empty;
     public long JobId { get; set; }
     public string? ArtifactUrl { get; set; }
+    public bool ArtifactExpired { get; set; }
+    public long ArtifactSizeInBytes { get; set; }
 }
 
 public enum BuildStatus

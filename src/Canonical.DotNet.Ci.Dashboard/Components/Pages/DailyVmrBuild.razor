@@ -80,7 +80,7 @@
                                     @if (!string.IsNullOrEmpty(result.ArtifactUrl))
                                     {
                                         <span> | </span>
-                                        <a href="@result.ArtifactUrl" target="_blank">Artifacts</a>
+                                        <a href="@result.ArtifactUrl" target="_blank">Artifacts (@FormatFileSize(result.ArtifactSizeInBytes))</a>
                                     }
                                 </div>
                             </div>
@@ -194,5 +194,16 @@
         if (duration.TotalMinutes >= 1)
             return $"{duration.Minutes}m {duration.Seconds}s";
         return $"{duration.Seconds}s";
+    }
+
+    private string FormatFileSize(long bytes)
+    {
+        if (bytes >= 1L << 30)
+            return $"{bytes / (1L << 30)} GB";
+        if (bytes >= 1L << 20)
+            return $"{bytes / (1L << 20)} MB";
+        if (bytes >= 1L << 10)
+            return $"{bytes / (1L << 10)} KB";
+        return $"{bytes} B";
     }
 }
