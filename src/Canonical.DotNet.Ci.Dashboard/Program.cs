@@ -38,6 +38,7 @@ builder.Services.AddHttpClient("SnapStore", client =>
 // Register other services
 builder.Services.AddScoped<SnapStoreService>();
 builder.Services.AddScoped<NetCoreDbgService>();
+builder.Services.AddScoped<MSBuildViewerService>();
 
 var app = builder.Build();
 

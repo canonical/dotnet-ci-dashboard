@@ -1,0 +1,290 @@
+@page "/msbuild-viewer-snap/history"
+@using Canonical.DotNet.Ci.Dashboard.Models
+@using Canonical.DotNet.Ci.Dashboard.Services
+@inject MSBuildViewerService MSBuildViewerService
+@inject NavigationManager Navigation
+@rendermode InteractiveServer
+
+<PageTitle>Workflow History - MSBuild Viewer Snap</PageTitle>
+
+<div class="dashboard-container">
+    <div class="header">
+        <div class="header-content">
+            <div>
+                <h1>Workflow History</h1>
+                <p>View past workflow runs for MSBuild Viewer Snap builds</p>
+            </div>
+            <a href="/msbuild-viewer-snap" class="back-button" data-enhance-nav="false">
+                <i class="bi bi-arrow-left"></i>
+                Back to Tracker
+            </a>
+        </div>
+    </div>
+
+    @if (isLoadingWorkflows)
+    {
+        <div class="loading">Loading workflows...</div>
+    }
+    else if (workflows.Any())
+    {
+        <div class="workflow-tabs">
+            @foreach (var workflow in workflows)
+            {
+                <button class="tab-button @(selectedWorkflowId == workflow.Id ? "active" : "")"
+                        @onclick="() => SelectWorkflow(workflow.Id)">
+                    @workflow.Name
+                </button>
+            }
+        </div>
+
+        <div class="workflow-content">
+            @if (isLoadingRuns)
+            {
+                <div class="loading">Loading workflow runs...</div>
+            }
+            else if (workflowRuns.Any())
+            {
+                <div class="runs-list">
+                    @foreach (var run in workflowRuns)
+                    {
+                        <div class="run-item" @onclick="() => ToggleRunDetails(run.Id)">
+                            <div class="run-header">
+                                <div class="run-info">
+                                    <div class="run-main">
+                                        <div class="run-name">@run.Name</div>
+                                        <span class="run-status-badge @GetRunStatusClass(run.Status, run.Conclusion)">
+                                            @GetRunStatusText(run.Status, run.Conclusion)
+                                        </span>
+                                    </div>
+                                    <div class="run-meta">
+                                        <div class="run-date">@run.CreatedAt.ToString("MMM d, yyyy HH:mm:ss")</div>
+                                        @if (run.Duration.HasValue)
+                                        {
+                                            <div class="run-duration">
+                                                <i class="bi bi-clock"></i>
+                                                @FormatDuration(run.Duration.Value)
+                                            </div>
+                                        }
+                                    </div>
+                                </div>
+                                <div class="expand-icon">
+                                    @if (expandedRunId == run.Id)
+                                    {
+                                        <i class="bi bi-chevron-up"></i>
+                                    }
+                                    else
+                                    {
+                                        <i class="bi bi-chevron-down"></i>
+                                    }
+                                </div>
+                            </div>
+
+                            @if (expandedRunId == run.Id)
+                            {
+                                <div class="run-details">
+                                    @if (isLoadingJobs && currentRunId == run.Id)
+                                    {
+                                        <div class="loading-jobs">Loading job details...</div>
+                                    }
+                                    else if (currentRunId == run.Id && runJobs.Any())
+                                    {
+                                        @foreach (var job in runJobs)
+                                        {
+                                            <div class="job-section">
+                                                <div class="job-header">
+                                                    <span class="job-name">@job.Name</span>
+                                                    <span class="job-status @GetJobStatusClass(job.Status, job.Conclusion)">
+                                                        @GetJobStatusText(job.Status, job.Conclusion)
+                                                    </span>
+                                                </div>
+                                                <div class="steps-list">
+                                                    @foreach (var step in job.Steps)
+                                                    {
+                                                        var stepClass = step.Conclusion == "skipped" ? "step-skipped" : "step-ran";
+                                                        <div class="step-item @stepClass">
+                                                            <span class="step-status">@GetStepIcon(step.Conclusion)</span>
+                                                            <span class="step-name">@step.Name</span>
+                                                        </div>
+                                                    }
+                                                </div>
+                                            </div>
+                                        }
+                                    }
+                                </div>
+                            }
+                        </div>
+                    }
+                </div>
+            }
+            else
+            {
+                <div class="no-data">No workflow runs found</div>
+            }
+        </div>
+    }
+    else
+    {
+        <div class="no-data">No workflows found in repository</div>
+    }
+</div>
+
+@code {
+    private List<GitHubWorkflow> workflows = new();
+    private List<GitHubWorkflowRun> workflowRuns = new();
+    private List<GitHubWorkflowJob> runJobs = new();
+    
+    private bool isLoadingWorkflows = true;
+    private bool isLoadingRuns = false;
+    private bool isLoadingJobs = false;
+    
+    private long? selectedWorkflowId = null;
+    private long? expandedRunId = null;
+    private long? currentRunId = null;
+
+    protected override async Task OnInitializedAsync()
+    {
+        await LoadWorkflows();
+    }
+
+    private async Task LoadWorkflows()
+    {
+        isLoadingWorkflows = true;
+        workflows = await MSBuildViewerService.GetSnapWorkflowsAsync();
+        isLoadingWorkflows = false;
+
+        // Auto-select first workflow
+        if (workflows.Any())
+        {
+            await SelectWorkflow(workflows[0].Id);
+        }
+    }
+
+    private async Task SelectWorkflow(long workflowId)
+    {
+        if (selectedWorkflowId == workflowId)
+            return;
+
+        selectedWorkflowId = workflowId;
+        expandedRunId = null;
+        currentRunId = null;
+        runJobs.Clear();
+
+        isLoadingRuns = true;
+        workflowRuns = await MSBuildViewerService.GetWorkflowRunsAsync(workflowId, 10);
+        isLoadingRuns = false;
+    }
+
+    private async Task ToggleRunDetails(long runId)
+    {
+        if (expandedRunId == runId)
+        {
+            // Collapse
+            expandedRunId = null;
+            currentRunId = null;
+            runJobs.Clear();
+        }
+        else
+        {
+            // Expand and load jobs
+            expandedRunId = runId;
+            currentRunId = runId;
+            isLoadingJobs = true;
+            runJobs = await MSBuildViewerService.GetWorkflowRunJobsAsync(runId);
+            isLoadingJobs = false;
+        }
+    }
+
+    private string GetRunStatusClass(string status, string? conclusion)
+    {
+        if (status == "completed")
+        {
+            return conclusion switch
+            {
+                "success" => "status-success",
+                "failure" => "status-failure",
+                "cancelled" => "status-neutral",
+                "skipped" => "status-neutral",
+                _ => "status-neutral"
+            };
+        }
+        return "status-in-progress";
+    }
+
+    private string GetRunStatusText(string status, string? conclusion)
+    {
+        if (status == "completed")
+        {
+            return conclusion switch
+            {
+                "success" => "Success",
+                "failure" => "Failed",
+                "cancelled" => "Cancelled",
+                "skipped" => "Skipped",
+                _ => "Completed"
+            };
+        }
+        return status switch
+        {
+            "in_progress" => "Running",
+            "queued" => "Queued",
+            "waiting" => "Waiting",
+            _ => status
+        };
+    }
+
+    private string GetStepIcon(string? conclusion)
+    {
+        return conclusion switch
+        {
+            "success" => "✓",
+            "failure" => "✗",
+            "skipped" => "⊙",
+            _ => "•"
+        };
+    }
+
+    private string GetJobStatusClass(string status, string? conclusion)
+    {
+        if (status == "completed")
+        {
+            return conclusion switch
+            {
+                "success" => "status-success",
+                "failure" => "status-failure",
+                _ => "status-neutral"
+            };
+        }
+        return "status-in-progress";
+    }
+
+    private string GetJobStatusText(string status, string? conclusion)
+    {
+        if (status == "completed")
+        {
+            return conclusion switch
+            {
+                "success" => "Success",
+                "failure" => "Failed",
+                "cancelled" => "Cancelled",
+                "skipped" => "Skipped",
+                _ => "Completed"
+            };
+        }
+        return status switch
+        {
+            "in_progress" => "Running",
+            "queued" => "Queued",
+            "waiting" => "Waiting",
+            _ => status
+        };
+    }
+
+    private string FormatDuration(TimeSpan duration)
+    {
+        if (duration.TotalHours >= 1)
+            return $"{duration.Hours}h {duration.Minutes}m";
+        if (duration.TotalMinutes >= 1)
+            return $"{duration.Minutes}m {duration.Seconds}s";
+        return $"{duration.Seconds}s";
+    }
+}

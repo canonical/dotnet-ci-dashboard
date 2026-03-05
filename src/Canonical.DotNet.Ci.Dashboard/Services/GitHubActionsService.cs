@@ -23,7 +23,7 @@ public class GitHubActionsService
         _httpClient.BaseAddress = new Uri("https://api.github.com/");
         _httpClient.DefaultRequestHeaders.Add("User-Agent", "DotNet-CI-Dashboard");
         _httpClient.DefaultRequestHeaders.Add("Accept", "application/vnd.github+json");
-        
+
         // Add authentication if token is provided
         if (!string.IsNullOrEmpty(_settings.Token))
         {
@@ -42,9 +42,9 @@ public class GitHubActionsService
         {
             // Remove status filter to get the latest run regardless of whether it's completed or in progress
             var url = $"repos/{_settings.Owner}/{_settings.Repository}/actions/workflows/{_settings.WorkflowFileName}/runs?per_page=1";
-            
+
             _logger.LogInformation("Fetching latest workflow run from: {Url}", url);
-            
+
             var response = await _httpClient.GetAsync(url);
             response.EnsureSuccessStatusCode();
 
@@ -65,9 +65,9 @@ public class GitHubActionsService
         try
         {
             var url = $"repos/{_settings.Owner}/{_settings.Repository}/actions/runs/{runId}/jobs?per_page=100";
-            
+
             _logger.LogInformation("Fetching jobs for run {RunId}", runId);
-            
+
             var response = await _httpClient.GetAsync(url);
             response.EnsureSuccessStatusCode();
 
@@ -131,18 +131,23 @@ public class GitHubActionsService
             var dotnetVersionMatch = Regex.Match(branchName, @"(\d+)");
             dotnetVersion = dotnetVersionMatch.Success ? dotnetVersionMatch.Groups[1].Value : "";
         }
-        
+
         var ubuntuRelease = GetUbuntuReleaseName(ubuntuVersion);
         var expectedArtifactName = $"dotnet{dotnetVersion}-{ubuntuRelease}-{runId}-artifacts";
-        
+
         var artifact = artifacts.FirstOrDefault(a => a.Name == expectedArtifactName);
 
         // Construct the web URL for artifact instead of API URL to avoid rate limits
         // Format: https://github.com/{owner}/{repo}/actions/runs/{run_id}/artifacts/{artifact_id}
         string? artifactUrl = null;
+        bool artifactExpired = true;
+        long artifactSizeInBytes = 0;
+
         if (artifact != null)
         {
             artifactUrl = $"https://github.com/{_settings.Owner}/{_settings.Repository}/actions/runs/{runId}/artifacts/{artifact.Id}";
+            artifactExpired = artifact.Expired;
+            artifactSizeInBytes = artifact.SizeInBytes;
         }
 
         return new BuildResult
@@ -153,7 +158,9 @@ public class GitHubActionsService
             Duration = duration,
             LogUrl = job.HtmlUrl,
             JobId = job.Id,
-            ArtifactUrl = artifactUrl
+            ArtifactUrl = artifactUrl,
+            ArtifactExpired = artifactExpired,
+            ArtifactSizeInBytes = artifactSizeInBytes
         };
     }
 
@@ -161,7 +168,7 @@ public class GitHubActionsService
     {
         // Parse Ubuntu release information from system file
         const string ubuntuCsvPath = "/usr/share/distro-info/ubuntu.csv";
-        
+
         try
         {
             if (!File.Exists(ubuntuCsvPath))
@@ -178,14 +185,14 @@ public class GitHubActionsService
                 {
                     var version = parts[0].Replace(" LTS", "").Trim();
                     var codename = parts[2].Trim();
-                    
+
                     if (version == ubuntuVersion)
                     {
                         return codename;
                     }
                 }
             }
-            
+
             _logger.LogWarning("Ubuntu version {Version} not found in distro info", ubuntuVersion);
             return "unknown";
         }
@@ -214,9 +221,9 @@ public class GitHubActionsService
         try
         {
             var url = $"repos/{_settings.Owner}/{_settings.Repository}/actions/runs/{runId}/artifacts?per_page=100";
-            
+
             _logger.LogInformation("Fetching artifacts for run {RunId}", runId);
-            
+
             var response = await _httpClient.GetAsync(url);
             response.EnsureSuccessStatusCode();
 
@@ -252,7 +259,7 @@ public class GitHubActionsService
 
             var jobs = await GetWorkflowJobsAsync(latestRun.Id);
             var artifacts = await GetWorkflowArtifactsAsync(latestRun.Id);
-            
+
             dashboardData.BuildResults = jobs
                 .Where(j => j.Name.StartsWith("build"))
                 .Select(j => ParseJobToBuildResult(j, artifacts, latestRun.Id))
