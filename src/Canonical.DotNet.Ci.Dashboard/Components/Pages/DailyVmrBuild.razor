@@ -70,7 +70,7 @@
                                     @GetStatusIcon(result.Status)
                                     @if (result.PreviousAttempts.Any())
                                     {
-                                        <span class="attempt-badge" title="@GetAttemptTooltip(result)">
+                                        <span class="attempt-badge" @onclick="() => OpenAttemptPanel(result)" title="Click to view attempt history">
                                             @result.TotalAttempts×
                                         </span>
                                     }
@@ -89,30 +89,6 @@
                                         <a href="@result.ArtifactUrl" target="_blank">Artifacts (@FormatFileSize(result.ArtifactSizeInBytes))</a>
                                     }
                                 </div>
-                                @if (result.PreviousAttempts.Any())
-                                {
-                                    <div class="attempt-history">
-                                        @foreach (var attempt in result.PreviousAttempts)
-                                        {
-                                            <div class="attempt-item">
-                                                <span class="attempt-number">Attempt @attempt.AttemptNumber:</span>
-                                                <span class="attempt-status">@GetStatusIcon(attempt.Status) @attempt.Status</span>
-                                                @if (attempt.Duration.HasValue)
-                                                {
-                                                    <span class="attempt-duration">(@FormatDuration(attempt.Duration.Value))</span>
-                                                }
-                                                <div class="attempt-links">
-                                                    <a href="@attempt.LogUrl" target="_blank">Logs</a>
-                                                    @if (!string.IsNullOrEmpty(attempt.ArtifactUrl))
-                                                    {
-                                                        <span> | </span>
-                                                        <a href="@attempt.ArtifactUrl" target="_blank">Artifacts (@FormatFileSize(attempt.ArtifactSizeInBytes))</a>
-                                                    }
-                                                </div>
-                                            </div>
-                                        }
-                                    </div>
-                                }
                             </div>
                         }
                     </div>
@@ -136,11 +112,101 @@
     {
         <div class="no-data">No data available. Click Refresh to load.</div>
     }
+
+    @* Side panel for attempt history *@
+    @if (selectedBuildResult != null && isPanelOpen)
+    {
+        <div class="attempt-panel-overlay" @onclick="CloseAttemptPanel"></div>
+        <div class="attempt-panel">
+            <div class="panel-header">
+                <h2>Attempt History</h2>
+                <button class="panel-close" @onclick="CloseAttemptPanel">✕</button>
+            </div>
+            <div class="panel-content">
+                <div class="panel-job-info">
+                    <div class="panel-job-title">@selectedBuildResult.DotNetVersion - Ubuntu @selectedBuildResult.UbuntuVersion</div>
+                    <div class="panel-job-meta">@selectedBuildResult.TotalAttempts total attempts</div>
+                </div>
+
+                <div class="attempt-timeline">
+                    @* Latest attempt *@
+                    <div class="timeline-item latest">
+                        <div class="timeline-marker">
+                            <div class="timeline-dot status-@selectedBuildResult.Status.ToString().ToLower()"></div>
+                            <div class="timeline-line"></div>
+                        </div>
+                        <div class="timeline-content">
+                            <div class="timeline-header">
+                                <span class="timeline-attempt-num">Latest (Attempt @(selectedBuildResult.PreviousAttempts.Any() ? selectedBuildResult.PreviousAttempts.Max(a => a.AttemptNumber) + 1 : 1))</span>
+                                <span class="timeline-status status-@selectedBuildResult.Status.ToString().ToLower()">
+                                    @GetStatusIcon(selectedBuildResult.Status) @selectedBuildResult.Status
+                                </span>
+                            </div>
+                            @if (selectedBuildResult.Duration.HasValue)
+                            {
+                                <div class="timeline-duration">Duration: @FormatDuration(selectedBuildResult.Duration.Value)</div>
+                            }
+                            <div class="timeline-links">
+                                <a href="@selectedBuildResult.LogUrl" target="_blank" class="timeline-link">
+                                    <i class="bi bi-file-text"></i> View Logs
+                                </a>
+                                @if (!string.IsNullOrEmpty(selectedBuildResult.ArtifactUrl))
+                                {
+                                    <a href="@selectedBuildResult.ArtifactUrl" target="_blank" class="timeline-link">
+                                        <i class="bi bi-download"></i> Download Artifact (@FormatFileSize(selectedBuildResult.ArtifactSizeInBytes))
+                                    </a>
+                                }
+                            </div>
+                        </div>
+                    </div>
+
+                    @* Previous attempts *@
+                    @foreach (var attempt in selectedBuildResult.PreviousAttempts.OrderByDescending(a => a.AttemptNumber))
+                    {
+                        <div class="timeline-item">
+                            <div class="timeline-marker">
+                                <div class="timeline-dot status-@attempt.Status.ToString().ToLower()"></div>
+                                @if (attempt != selectedBuildResult.PreviousAttempts.OrderBy(a => a.AttemptNumber).First())
+                                {
+                                    <div class="timeline-line"></div>
+                                }
+                            </div>
+                            <div class="timeline-content">
+                                <div class="timeline-header">
+                                    <span class="timeline-attempt-num">Attempt @attempt.AttemptNumber</span>
+                                    <span class="timeline-status status-@attempt.Status.ToString().ToLower()">
+                                        @GetStatusIcon(attempt.Status) @attempt.Status
+                                    </span>
+                                </div>
+                                @if (attempt.Duration.HasValue)
+                                {
+                                    <div class="timeline-duration">Duration: @FormatDuration(attempt.Duration.Value)</div>
+                                }
+                                <div class="timeline-links">
+                                    <a href="@attempt.LogUrl" target="_blank" class="timeline-link">
+                                        <i class="bi bi-file-text"></i> View Logs
+                                    </a>
+                                    @if (!string.IsNullOrEmpty(attempt.ArtifactUrl))
+                                    {
+                                        <a href="@attempt.ArtifactUrl" target="_blank" class="timeline-link">
+                                            <i class="bi bi-download"></i> Download Artifact (@FormatFileSize(attempt.ArtifactSizeInBytes))
+                                        </a>
+                                    }
+                                </div>
+                            </div>
+                        </div>
+                    }
+                </div>
+            </div>
+        </div>
+    }
 </div>
 
 @code {
     private DashboardData? dashboardData;
     private bool isLoading = false;
+    private BuildResult? selectedBuildResult = null;
+    private bool isPanelOpen = false;
 
     protected override async Task OnInitializedAsync()
     {
@@ -201,6 +267,18 @@
         return dashboardData?.BuildResults
             .FirstOrDefault(r => r.DotNetVersion == dotnetVersion && r.UbuntuVersion == ubuntuVersion)
             ?? new BuildResult { Status = BuildStatus.Unknown };
+    }
+
+    private void OpenAttemptPanel(BuildResult result)
+    {
+        selectedBuildResult = result;
+        isPanelOpen = true;
+    }
+
+    private void CloseAttemptPanel()
+    {
+        isPanelOpen = false;
+        // Keep selectedBuildResult for smooth close animation
     }
 
     private string GetAttemptTooltip(BuildResult result)
