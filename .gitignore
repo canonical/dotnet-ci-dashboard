@@ -429,3 +429,4 @@ FodyWeavers.xsd
 
 # Local secrets (GitHub token)
 appsettings.Development.json
+.opencode
