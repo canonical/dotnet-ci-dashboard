@@ -1,0 +1,17 @@
+@if (Revision is null)
+{
+    <p class="u-text--muted">Not published in this channel.</p>
+}
+else
+{
+    <p>
+        <StatusLabel Outcome="@(UpToDate ? "success" : "cancelled")" Text="@(UpToDate ? "Up to date" : "Behind upstream")" />
+        <strong>@Revision.Version</strong> · revision @Revision.Revision · released @Format.Date(Revision.CreatedAt)
+        <span class="u-text--muted">(@Revision.Architecture)</span>
+    </p>
+}
+
+@code {
+    [Parameter] public SnapRevision? Revision { get; set; }
+    [Parameter] public bool UpToDate { get; set; }
+}

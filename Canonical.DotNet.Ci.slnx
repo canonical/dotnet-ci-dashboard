@@ -2,4 +2,7 @@
   <Folder Name="/src/">
     <Project Path="src/Canonical.DotNet.Ci.Dashboard/Canonical.DotNet.Ci.Dashboard.csproj" />
   </Folder>
+  <Folder Name="/tests/">
+    <Project Path="tests/Canonical.DotNet.Ci.Dashboard.Tests/Canonical.DotNet.Ci.Dashboard.Tests.csproj" />
+  </Folder>
 </Solution>

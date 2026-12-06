@@ -1,0 +1,218 @@
+@page "/pipelines/{Slug}"
+@attribute [StreamRendering]
+@inject PipelineService Service
+@inject NavigationManager Nav
+
+@if (pipeline is not null)
+{
+    <PageTitle>@pipeline.Title · .NET CI</PageTitle>
+
+    <div class="p-panel">
+        <div class="p-panel__header is-sticky">
+            <h1 class="p-panel__title">@pipeline.Title</h1>
+            <div class="p-panel__controls">
+                @if (view is not null)
+                {
+                    <StatusLabel Status="@view.Run.Status" Conclusion="@view.Run.Conclusion" />
+                }
+                <a class="p-button--base u-no-margin--bottom" href="@Nav.Uri">Refresh</a>
+                <a class="p-button u-no-margin--bottom" href="pipelines/@pipeline.Slug/history">History</a>
+            </div>
+        </div>
+        <div class="p-panel__content">
+            <div class="u-fixed-width">
+                <p class="u-text--muted">@pipeline.Description <code>@pipeline.Repository</code> · <code>@pipeline.Workflow</code></p>
+
+                @if (error is not null)
+                {
+                    <ErrorNotice Message="@error" />
+                }
+                else if (!loaded)
+                {
+                    <p><i class="p-icon--spinner u-animation--spin"></i> Loading run…</p>
+                }
+                else if (view is null)
+                {
+                    <p>No matching run found for this workflow.</p>
+                }
+                else
+                {
+                    var run = view.Run;
+                    var age = DateTimeOffset.UtcNow - (run.RunStartedAt ?? run.CreatedAt);
+                    @if (age.TotalDays > 7 && view.RecentRuns.FirstOrDefault()?.Id == run.Id)
+                    {
+                        <p><span class="p-chip--caution"><span class="p-chip__value">Last run @((int)age.TotalDays) days ago</span></span></p>
+                    }
+
+                    <table class="p-table--mobile-card" aria-label="Run summary">
+                        <thead>
+                            <tr><th>Run</th><th>Started</th><th>Duration</th><th>Trigger</th><th>Commit</th></tr>
+                        </thead>
+                        <tbody>
+                            <tr>
+                                <td aria-label="Run"><a href="@run.HtmlUrl">#@run.RunNumber</a>@(run.RunAttempt > 1 ? $" (attempt {run.RunAttempt})" : "")</td>
+                                <td aria-label="Started">@Format.Date(run.RunStartedAt) · @Format.Ago(run.RunStartedAt)</td>
+                                <td aria-label="Duration">@Format.Duration(run.Status == "completed" ? run.UpdatedAt - run.RunStartedAt : DateTimeOffset.UtcNow - run.RunStartedAt)</td>
+                                <td aria-label="Trigger">@run.Event</td>
+                                <td aria-label="Commit"><a href="https://github.com/@pipeline.Repository/commit/@run.HeadSha"><code>@run.HeadSha[..7]</code></a> @run.HeadBranch</td>
+                            </tr>
+                        </tbody>
+                    </table>
+
+                    <p>
+                        @foreach (var r in view.RecentRuns)
+                        {
+                            <a class="p-chip" href="@RunHref(r.Id)" aria-current="@(r.Id == run.Id ? "true" : null)">
+                                <span class="p-chip__lead">#@r.RunNumber</span>
+                                <span class="p-chip__value">@(r.Status == "completed" ? r.Conclusion : r.Status)</span>
+                            </a>
+                        }
+                    </p>
+
+                    <div class="matrix">
+                        <table aria-label="Build matrix">
+                            <thead>
+                                <tr>
+                                    <th>.NET</th>
+                                    @foreach (var rel in view.Releases)
+                                    {
+                                        <th>@rel</th>
+                                    }
+                                </tr>
+                            </thead>
+                            <tbody>
+                                @foreach (var v in view.Versions)
+                                {
+                                    <tr>
+                                        <th scope="row">.NET @v</th>
+                                        @foreach (var rel in view.Releases)
+                                        {
+                                            <td>
+                                                @if (view.Cells.TryGetValue((v, rel), out var cell))
+                                                {
+                                                    @foreach (var stage in pipeline.Stages)
+                                                    {
+                                                        var s = cell.Stages.FirstOrDefault(x => x.Stage == stage.Name);
+                                                        <div class="stage-line">
+                                                            <strong>@stage.Name</strong>
+                                                            @if (s is null)
+                                                            {
+                                                                <span class="u-text--muted">—</span>
+                                                            }
+                                                            else
+                                                            {
+                                                                <StatusLabel Status="@s.Status" Conclusion="@s.Conclusion" Blocked="@s.Blocked" />
+                                                                <span class="u-text--muted">@Format.Duration(s.Job.CompletedAt - s.Job.StartedAt)</span>
+                                                                <a href="@s.Job.HtmlUrl">Logs</a>
+                                                                @foreach (var a in s.Artifacts)
+                                                                {
+                                                                    @if (a.Expired)
+                                                                    {
+                                                                        <span class="u-text--muted" title="Artifact expired">@a.Name (@Format.Bytes(a.SizeInBytes), expired)</span>
+                                                                    }
+                                                                    else
+                                                                    {
+                                                                        <a href="https://github.com/@pipeline.Repository/actions/runs/@run.Id/artifacts/@a.Id" title="@a.Name">Artifact (@Format.Bytes(a.SizeInBytes))</a>
+                                                                    }
+                                                                }
+                                                            }
+                                                        </div>
+                                                    }
+                                                    var attempts = cell.Stages.Max(x => x.PreviousAttempts.Count) + 1;
+                                                    @if (attempts > 1)
+                                                    {
+                                                        <a href="@CellHref(cell.Key)">@attempts attempts</a>
+                                                    }
+                                                }
+                                                else
+                                                {
+                                                    <span class="u-text--muted">—</span>
+                                                }
+                                            </td>
+                                        }
+                                    </tr>
+                                }
+                            </tbody>
+                        </table>
+                    </div>
+                }
+            </div>
+        </div>
+    </div>
+
+    @if (view is not null && view.Cells.Values.FirstOrDefault(c => c.Key == Cell) is { } open)
+    {
+        <SectionContent SectionName="aside">
+            <aside class="l-aside" aria-label="Attempts">
+                <div class="p-panel">
+                    <div class="p-panel__header is-sticky">
+                        <h2 class="p-panel__title">.NET @open.Version on @open.Release: attempts</h2>
+                        <div class="p-panel__controls">
+                            <a class="p-button--base u-no-margin--bottom has-icon" href="@RunHref(view.Run.Id)">
+                                <i class="p-icon--close"></i><span>Close</span>
+                            </a>
+                        </div>
+                    </div>
+                    <div class="p-panel__content">
+                        <div class="u-fixed-width">
+                            @foreach (var s in open.Stages)
+                            {
+                                <h3 class="p-heading--5">@s.Stage</h3>
+                                <table aria-label="@($"{s.Stage} attempts")">
+                                    <thead>
+                                        <tr><th>Attempt</th><th>Status</th><th>Started</th><th>Duration</th><th></th></tr>
+                                    </thead>
+                                    <tbody>
+                                        @foreach (var j in s.PreviousAttempts.Prepend(s.Job))
+                                        {
+                                            <tr>
+                                                <td>#@j.RunAttempt</td>
+                                                <td><StatusLabel Status="@j.Status" Conclusion="@j.Conclusion" Blocked="@(j == s.Job && s.Blocked)" /></td>
+                                                <td>@Format.Date(j.StartedAt)</td>
+                                                <td>@Format.Duration(j.CompletedAt - j.StartedAt)</td>
+                                                <td><a href="@j.HtmlUrl">Logs</a></td>
+                                            </tr>
+                                        }
+                                    </tbody>
+                                </table>
+                            }
+                        </div>
+                    </div>
+                </div>
+            </aside>
+        </SectionContent>
+    }
+}
+
+@code {
+    [Parameter] public string Slug { get; set; } = "";
+    [SupplyParameterFromQuery(Name = "run")] public string? Run { get; set; }
+    [SupplyParameterFromQuery(Name = "cell")] public string? Cell { get; set; }
+
+    PipelineOptions? pipeline;
+    PipelineRunView? view;
+    string? error;
+    bool loaded;
+
+    protected override async Task OnInitializedAsync()
+    {
+        pipeline = Service.Find(Slug);
+        if (pipeline is null)
+        {
+            Nav.NotFound();
+            return;
+        }
+        try
+        {
+            view = await Service.GetRunAsync(pipeline, long.TryParse(Run, out var id) ? id : null);
+        }
+        catch (Exception e) when (GitHubClient.IsSourceError(e))
+        {
+            error = e.Message;
+        }
+        loaded = true;
+    }
+
+    string RunHref(long id) => $"pipelines/{Slug}?run={id}";
+    string CellHref(string key) => $"pipelines/{Slug}?run={view!.Run.Id}&cell={Uri.EscapeDataString(key)}";
+}

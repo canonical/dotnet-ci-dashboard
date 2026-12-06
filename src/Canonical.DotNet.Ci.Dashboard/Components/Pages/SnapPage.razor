@@ -1,0 +1,117 @@
+@page "/snaps/{Name}"
+@attribute [StreamRendering]
+@inject SnapService Service
+@inject NavigationManager Nav
+
+@if (snap is not null)
+{
+    <PageTitle>@snap.Title · .NET CI</PageTitle>
+
+    <div class="p-panel">
+        <div class="p-panel__header is-sticky">
+            <h1 class="p-panel__title">@snap.Title</h1>
+            <div class="p-panel__controls">
+                <a class="p-button--base u-no-margin--bottom" href="https://snapcraft.io/@snap.Name">Snap Store</a>
+                <a class="p-button u-no-margin--bottom" href="snaps/@snap.Name/history">Builds</a>
+            </div>
+        </div>
+        <div class="p-panel__content">
+            <div class="u-fixed-width">
+                <p class="u-text--muted">Upstream <a href="https://github.com/@snap.Upstream">@snap.Upstream</a> · snap repo <a href="https://github.com/@snap.Repository">@snap.Repository</a></p>
+                @if (error is not null)
+                {
+                    <ErrorNotice Message="@error" />
+                }
+                else if (channels is null)
+                {
+                    <p><i class="p-icon--spinner u-animation--spin"></i> Loading…</p>
+                }
+            </div>
+            @if (error is null && channels is not null)
+            {
+                <div class="row">
+                    <div class="col-6">
+                        <div class="p-card">
+                            <h3 class="p-card__title">Upstream releases vs latest/stable</h3>
+                            <ChannelLine Revision="@channels.Stable" UpToDate="@(releases.FirstOrDefault() is { } latest && SnapService.IsPublishedRelease(latest.TagName, channels.Stable?.Version))" />
+                            <table aria-label="Upstream releases">
+                                <thead><tr><th>Release</th><th>Published</th><th></th></tr></thead>
+                                <tbody>
+                                    @foreach (var r in releases)
+                                    {
+                                        <tr>
+                                            <td><a href="@r.HtmlUrl">@r.TagName</a>@(r.Prerelease ? " (pre-release)" : "")</td>
+                                            <td>@Format.Date(r.PublishedAt)</td>
+                                            <td>
+                                                @if (SnapService.IsPublishedRelease(r.TagName, channels.Stable?.Version))
+                                                {
+                                                    <span class="p-chip--positive"><span class="p-chip__value">In store</span></span>
+                                                }
+                                            </td>
+                                        </tr>
+                                    }
+                                </tbody>
+                            </table>
+                        </div>
+                    </div>
+                    <div class="col-6">
+                        <div class="p-card">
+                            <h3 class="p-card__title">Upstream commits vs latest/edge</h3>
+                            <ChannelLine Revision="@channels.Edge" UpToDate="@(commits.FirstOrDefault() is { } head && SnapService.IsPublishedCommit(head.Sha, channels.Edge?.Version))" />
+                            <table aria-label="Upstream commits">
+                                <thead><tr><th>Commit</th><th>Message</th><th></th></tr></thead>
+                                <tbody>
+                                    @foreach (var c in commits)
+                                    {
+                                        <tr>
+                                            <td><a href="@c.HtmlUrl"><code>@c.Sha[..7]</code></a><br /><span class="u-text--muted">@Format.Date(c.Commit.Author?.Date)</span></td>
+                                            <td>@c.Commit.Message.Split('\n')[0]</td>
+                                            <td>
+                                                @if (SnapService.IsPublishedCommit(c.Sha, channels.Edge?.Version))
+                                                {
+                                                    <span class="p-chip--positive"><span class="p-chip__value">In store</span></span>
+                                                }
+                                            </td>
+                                        </tr>
+                                    }
+                                </tbody>
+                            </table>
+                        </div>
+                    </div>
+                </div>
+            }
+        </div>
+    </div>
+}
+
+@code {
+    [Parameter] public string Name { get; set; } = "";
+
+    SnapOptions? snap;
+    SnapChannels? channels;
+    List<Release> releases = [];
+    List<GitCommit> commits = [];
+    string? error;
+
+    protected override async Task OnInitializedAsync()
+    {
+        snap = Service.Find(Name);
+        if (snap is null)
+        {
+            Nav.NotFound();
+            return;
+        }
+        try
+        {
+            var ch = Service.GetChannelsAsync(snap);
+            var rel = Service.GetReleasesAsync(snap);
+            var com = Service.GetCommitsAsync(snap);
+            await Task.WhenAll(ch, rel, com);
+            (channels, releases, commits) = (ch.Result, rel.Result, com.Result);
+        }
+        catch (Exception e) when (GitHubClient.IsSourceError(e))
+        {
+            error = e.Message;
+        }
+    }
+}

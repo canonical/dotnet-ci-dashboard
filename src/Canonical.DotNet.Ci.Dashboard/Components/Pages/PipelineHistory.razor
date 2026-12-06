@@ -1,0 +1,120 @@
+@page "/pipelines/{Slug}/history"
+@attribute [StreamRendering]
+@using System.Text.Json
+@inject PipelineService Service
+@inject NavigationManager Nav
+
+@if (pipeline is not null)
+{
+    <PageTitle>@pipeline.Title history · .NET CI</PageTitle>
+
+    <div class="p-panel">
+        <div class="p-panel__header is-sticky">
+            <h1 class="p-panel__title">@pipeline.Title: history</h1>
+            <div class="p-panel__controls">
+                <a class="p-button u-no-margin--bottom" href="pipelines/@pipeline.Slug">Latest run</a>
+            </div>
+        </div>
+        <div class="p-panel__content">
+            <div class="u-fixed-width">
+                @if (error is not null)
+                {
+                    <ErrorNotice Message="@error" />
+                }
+                else if (history is null)
+                {
+                    <p><i class="p-icon--spinner u-animation--spin"></i> Loading the last @count runs…</p>
+                }
+                else
+                {
+                    <p class="u-text--muted">Last @history.Runs.Count runs, newest first. Pass rate counts runs where the cell existed.</p>
+
+                    <div class="matrix">
+                        <table class="history-grid" aria-label="Outcome per run">
+                            <thead>
+                                <tr>
+                                    <th>Cell</th>
+                                    <th>Pass rate</th>
+                                    @foreach (var r in history.Runs)
+                                    {
+                                        <th><a href="pipelines/@pipeline.Slug?run=@r.Id" title="@Format.Date(r.RunStartedAt)">#@r.RunNumber</a></th>
+                                    }
+                                </tr>
+                            </thead>
+                            <tbody>
+                                @foreach (var key in history.Keys)
+                                {
+                                    var outcomes = history.Outcome[key];
+                                    var present = outcomes.Count(o => o is not null);
+                                    <tr>
+                                        <th scope="row">.NET @key.V · @key.R</th>
+                                        <td>@(present == 0 ? "—" : $"{100 * outcomes.Count(o => o == "success") / present}%")</td>
+                                        @foreach (var o in outcomes)
+                                        {
+                                            <td>
+                                                @if (o is null)
+                                                {
+                                                    <span class="history-cell history-cell--empty" title="Not in this run"><span class="u-off-screen">Not in this run</span></span>
+                                                }
+                                                else
+                                                {
+                                                    <StatusLabel Outcome="@o" Square="true" />
+                                                }
+                                            </td>
+                                        }
+                                    </tr>
+                                }
+                            </tbody>
+                        </table>
+                    </div>
+
+                    <h2 class="p-heading--4">Duration per cell</h2>
+                    <div class="p-notification--caution" id="chart-unavailable" hidden>
+                        <div class="p-notification__content">
+                            <p class="p-notification__message">Chart unavailable: Plotly could not be loaded. The grid above still shows every run.</p>
+                        </div>
+                    </div>
+                    <div class="chart" id="duration-chart"></div>
+                    <script type="application/json" id="duration-data">@((MarkupString)ChartJson())</script>
+                }
+            </div>
+        </div>
+    </div>
+}
+
+@code {
+    [Parameter] public string Slug { get; set; } = "";
+    [SupplyParameterFromQuery(Name = "runs")] public string? Runs { get; set; }
+
+    PipelineOptions? pipeline;
+    HistoryView? history;
+    string? error;
+    int count;
+
+    protected override async Task OnInitializedAsync()
+    {
+        pipeline = Service.Find(Slug);
+        if (pipeline is null)
+        {
+            Nav.NotFound();
+            return;
+        }
+        count = Math.Clamp(int.TryParse(Runs, out var n) ? n : Service.DefaultHistoryRuns, 1, 50);
+        try
+        {
+            history = await Service.GetHistoryAsync(pipeline, count);
+        }
+        catch (Exception e) when (GitHubClient.IsSourceError(e))
+        {
+            error = e.Message;
+        }
+    }
+
+    // Serialized with the default encoder, which escapes '<' so the JSON cannot close the script tag.
+    string ChartJson() => JsonSerializer.Serialize(history!.Keys.Select(k => new
+    {
+        name = $".NET {k.V} {k.R}",
+        x = history.Runs.Select(r => r.RunStartedAt ?? r.CreatedAt),
+        y = history.Duration[k].Select(d => d is null ? (double?)null : Math.Round(d.Value.TotalMinutes, 1)),
+    }));
+}

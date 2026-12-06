@@ -1,61 +1,74 @@
-using System.Net.Sockets;
 using Canonical.DotNet.Ci.Dashboard.Components;
+using Canonical.DotNet.Ci.Dashboard.Models;
 using Canonical.DotNet.Ci.Dashboard.Services;
+using Microsoft.AspNetCore.HttpOverrides;
+using Microsoft.Extensions.Options;
 
 var builder = WebApplication.CreateBuilder(args);
 
-// Add services to the container.
-builder.Services.AddRazorComponents()
-    .AddInteractiveServerComponents();
+builder.Services.AddRazorComponents();
+builder.Services.AddMemoryCache();
+builder.Services.AddHealthChecks();
 
-// Configure GitHub settings
-builder.Services.Configure<GitHubSettings>(
-    builder.Configuration.GetSection("GitHub"));
+builder.Services.AddOptions<DashboardOptions>().Bind(builder.Configuration.GetSection("Dashboard")).ValidateOnStart();
+builder.Services.AddSingleton<IValidateOptions<DashboardOptions>, DashboardOptionsValidator>();
+builder.Services.AddSingleton(new UbuntuReleases());
 
-// Register HttpClient for GitHub API
-builder.Services.AddHttpClient<GitHubActionsService>();
-builder.Services.AddHttpClient<GitHubReposService>();
-
-// Register HttpClient for Snap Store API (Unix domain socket)
-builder.Services.AddHttpClient("SnapStore", client =>
+var token = builder.Configuration["GitHub:Token"];
+builder.Services.AddHttpClient<GitHubClient>(c =>
 {
-    client.BaseAddress = new Uri("http://localhost");
-})
-.ConfigurePrimaryHttpMessageHandler(() =>
-{
-    return new SocketsHttpHandler
-    {
-        ConnectCallback = async (context, cancellationToken) =>
-        {
-            var socket = new Socket(AddressFamily.Unix, SocketType.Stream, ProtocolType.Unspecified);
-            var endpoint = new UnixDomainSocketEndPoint("/run/snapd.socket");
-            await socket.ConnectAsync(endpoint, cancellationToken);
-            return new NetworkStream(socket, ownsSocket: true);
-        }
-    };
+    c.BaseAddress = new Uri("https://api.github.com/");
+    c.DefaultRequestHeaders.UserAgent.ParseAdd("canonical-dotnet-ci-dashboard");
+    c.DefaultRequestHeaders.Accept.ParseAdd("application/vnd.github+json");
+    c.DefaultRequestHeaders.Add("X-GitHub-Api-Version", "2022-11-28");
+    if (!string.IsNullOrEmpty(token)) c.DefaultRequestHeaders.Authorization = new("Bearer", token);
 });
+builder.Services.AddHttpClient<SnapService>(c =>
+{
+    c.BaseAddress = new Uri("https://api.snapcraft.io/");
+    c.DefaultRequestHeaders.UserAgent.ParseAdd("canonical-dotnet-ci-dashboard"); // the store rejects requests without one
+    c.DefaultRequestHeaders.Add("Snap-Device-Series", "16");
+});
+builder.Services.AddScoped<PipelineService>();
 
-// Register other services
-builder.Services.AddScoped<SnapStoreService>();
-builder.Services.AddScoped<NetCoreDbgService>();
-builder.Services.AddScoped<MSBuildViewerService>();
+// Behind the ingress: trust X-Forwarded-* from any proxy (restrict KnownProxies when deploying).
+builder.Services.Configure<ForwardedHeadersOptions>(o =>
+{
+    o.ForwardedHeaders = ForwardedHeaders.XForwardedFor | ForwardedHeaders.XForwardedProto | ForwardedHeaders.XForwardedHost;
+    o.KnownIPNetworks.Clear();
+    o.KnownProxies.Clear();
+});
 
 var app = builder.Build();
 
-// Configure the HTTP request pipeline.
+if (string.IsNullOrEmpty(token))
+    app.Logger.LogWarning("GitHub__Token is not set: GitHub API calls are limited to 60/hour");
+if (!app.Services.GetRequiredService<UbuntuReleases>().Available)
+    app.Logger.LogWarning("{Path} not found (install distro-info-data): releases stay numeric and VMR artifacts will not match", UbuntuReleases.DefaultPath);
+
+app.UseForwardedHeaders();
 if (!app.Environment.IsDevelopment())
 {
     app.UseExceptionHandler("/Error", createScopeForErrors: true);
-    // The default HSTS value is 30 days. You may want to change this for production scenarios, see https://aka.ms/aspnetcore-hsts.
     app.UseHsts();
 }
 app.UseStatusCodePagesWithReExecute("/not-found", createScopeForStatusCodePages: true);
-app.UseHttpsRedirection();
-
 app.UseAntiforgery();
 
+app.MapHealthChecks("/healthz");
 app.MapStaticAssets();
-app.MapRazorComponents<App>()
-    .AddInteractiveServerRenderMode();
+
+// Old routes from the Bootstrap version, kept for bookmarks.
+foreach (var (from, to) in new[]
+{
+    ("/vmr-daily", "/pipelines/vmr"),
+    ("/netcoredbg-snap", "/snaps/netcoredbg"), ("/netcoredbg-snap/history", "/snaps/netcoredbg/history"),
+    ("/msbuild-viewer-snap", "/snaps/msbuild-structured-log-viewer"), ("/msbuild-viewer-snap/history", "/snaps/msbuild-structured-log-viewer/history"),
+})
+    app.MapGet(from, () => Results.Redirect(to, permanent: true));
+
+app.MapRazorComponents<App>();
 
 app.Run();
+
+public partial class Program;

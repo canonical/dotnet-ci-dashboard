@@ -1,0 +1,106 @@
+@page "/"
+@attribute [StreamRendering]
+@inject PipelineService Pipelines
+@inject SnapService Snaps
+
+<PageTitle>.NET CI Dashboard</PageTitle>
+
+<div class="p-panel">
+    <div class="p-panel__header is-sticky">
+        <h1 class="p-panel__title">Overview</h1>
+    </div>
+    <div class="p-panel__content">
+        <div class="row">
+            @foreach (var p in Pipelines.Pipelines)
+            {
+                <div class="col-6 col-medium-3 u-sv3">
+                    <div class="p-card">
+                        <h3 class="p-card__title">@p.Title</h3>
+                        <p class="u-text--muted">@p.Description</p>
+                        @if (!pipelineCards.TryGetValue(p.Slug, out var card))
+                        {
+                            <p><i class="p-icon--spinner u-animation--spin"></i> Loading…</p>
+                        }
+                        else if (card.Error is not null)
+                        {
+                            <ErrorNotice Message="@card.Error" />
+                        }
+                        else if (card.View is null)
+                        {
+                            <p>No runs yet.</p>
+                        }
+                        else
+                        {
+                            var run = card.View.Run;
+                            var outcomes = card.View.Cells.Values.Select(MatrixBuilder.CellOutcome).ToList();
+                            <p>
+                                <StatusLabel Status="@run.Status" Conclusion="@run.Conclusion" />
+                                Run #@run.RunNumber · @Format.Ago(run.RunStartedAt ?? run.CreatedAt)
+                            </p>
+                            <p>
+                                @outcomes.Count(o => o == "success") passed /
+                                @outcomes.Count(o => o == "failure") failed /
+                                @outcomes.Count(o => o == "blocked") blocked
+                            </p>
+                        }
+                        <p>
+                            <a class="p-button" href="pipelines/@p.Slug">Matrix</a>
+                            <a class="p-button--base" href="pipelines/@p.Slug/history">History</a>
+                        </p>
+                    </div>
+                </div>
+            }
+            @foreach (var s in Snaps.Snaps)
+            {
+                <div class="col-6 col-medium-3 u-sv3">
+                    <div class="p-card">
+                        <h3 class="p-card__title">@s.Title</h3>
+                        <p class="u-text--muted">Snap <code>@s.Name</code></p>
+                        @if (!snapCards.TryGetValue(s.Name, out var card))
+                        {
+                            <p><i class="p-icon--spinner u-animation--spin"></i> Loading…</p>
+                        }
+                        else if (card.Error is not null)
+                        {
+                            <ErrorNotice Message="@card.Error" />
+                        }
+                        else
+                        {
+                            <p>latest/stable: <strong>@(card.Channels!.Stable?.Version ?? "—")</strong></p>
+                            <p>latest/edge: <strong>@(card.Channels!.Edge?.Version ?? "—")</strong></p>
+                        }
+                        <p>
+                            <a class="p-button" href="snaps/@s.Name">Releases</a>
+                            <a class="p-button--base" href="snaps/@s.Name/history">Builds</a>
+                        </p>
+                    </div>
+                </div>
+            }
+        </div>
+    </div>
+</div>
+
+@code {
+    record PipelineCard(PipelineRunView? View, string? Error);
+    record SnapCard(SnapChannels? Channels, string? Error);
+
+    Dictionary<string, PipelineCard> pipelineCards = [];
+    Dictionary<string, SnapCard> snapCards = [];
+
+    protected override async Task OnInitializedAsync()
+    {
+        // Each card loads independently: one failing source only affects its own card.
+        var pipelines = Task.WhenAll(Pipelines.Pipelines.Select(async p =>
+        {
+            try { return (p.Slug, Card: new PipelineCard(await Pipelines.GetRunAsync(p), null)); }
+            catch (Exception e) when (GitHubClient.IsSourceError(e)) { return (p.Slug, Card: new PipelineCard(null, e.Message)); }
+        }));
+        var snaps = Task.WhenAll(Snaps.Snaps.Select(async s =>
+        {
+            try { return (s.Name, Card: new SnapCard(await Snaps.GetChannelsAsync(s), null)); }
+            catch (Exception e) when (GitHubClient.IsSourceError(e)) { return (s.Name, Card: new SnapCard(null, e.Message)); }
+        }));
+        pipelineCards = (await pipelines).ToDictionary(x => x.Slug, x => x.Card);
+        snapCards = (await snaps).ToDictionary(x => x.Name, x => x.Card);
+    }
+}
