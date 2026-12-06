@@ -1,61 +1,56 @@
-using System.Net.Sockets;
+using System.Net.Http.Headers;
 using Canonical.DotNet.Ci.Dashboard.Components;
+using Canonical.DotNet.Ci.Dashboard.Models;
 using Canonical.DotNet.Ci.Dashboard.Services;
+using Microsoft.AspNetCore.HttpOverrides;
 
 var builder = WebApplication.CreateBuilder(args);
 
-// Add services to the container.
-builder.Services.AddRazorComponents()
-    .AddInteractiveServerComponents();
+builder.Services.AddRazorComponents();
+builder.Services.AddMemoryCache();
+builder.Services.AddHealthChecks();
+builder.Services.Configure<DashboardSettings>(builder.Configuration.GetSection("Dashboard"));
 
-// Configure GitHub settings
-builder.Services.Configure<GitHubSettings>(
-    builder.Configuration.GetSection("GitHub"));
-
-// Register HttpClient for GitHub API
-builder.Services.AddHttpClient<GitHubActionsService>();
-builder.Services.AddHttpClient<GitHubReposService>();
-
-// Register HttpClient for Snap Store API (Unix domain socket)
-builder.Services.AddHttpClient("SnapStore", client =>
+var token = builder.Configuration["GitHub:Token"];
+builder.Services.AddHttpClient<GitHubClient>(c =>
 {
-    client.BaseAddress = new Uri("http://localhost");
-})
-.ConfigurePrimaryHttpMessageHandler(() =>
-{
-    return new SocketsHttpHandler
-    {
-        ConnectCallback = async (context, cancellationToken) =>
-        {
-            var socket = new Socket(AddressFamily.Unix, SocketType.Stream, ProtocolType.Unspecified);
-            var endpoint = new UnixDomainSocketEndPoint("/run/snapd.socket");
-            await socket.ConnectAsync(endpoint, cancellationToken);
-            return new NetworkStream(socket, ownsSocket: true);
-        }
-    };
+    c.BaseAddress = new Uri("https://api.github.com/");
+    c.DefaultRequestHeaders.UserAgent.ParseAdd("DotNet-CI-Dashboard");
+    c.DefaultRequestHeaders.Accept.ParseAdd("application/vnd.github+json");
+    if (!string.IsNullOrEmpty(token))
+        c.DefaultRequestHeaders.Authorization = new AuthenticationHeaderValue("Bearer", token);
 });
+builder.Services.AddHttpClient<SnapStoreService>(c =>
+{
+    c.BaseAddress = new Uri("https://api.snapcraft.io/");
+    c.DefaultRequestHeaders.UserAgent.ParseAdd("DotNet-CI-Dashboard"); // required by the store
+    c.DefaultRequestHeaders.Add("Snap-Device-Series", "16");
+});
+builder.Services.AddScoped<PipelineService>();
 
-// Register other services
-builder.Services.AddScoped<SnapStoreService>();
-builder.Services.AddScoped<NetCoreDbgService>();
-builder.Services.AddScoped<MSBuildViewerService>();
+// TLS ends at the ingress; trust its X-Forwarded-* headers.
+builder.Services.Configure<ForwardedHeadersOptions>(o =>
+{
+    o.ForwardedHeaders = ForwardedHeaders.XForwardedFor | ForwardedHeaders.XForwardedProto | ForwardedHeaders.XForwardedHost;
+    o.KnownIPNetworks.Clear();
+    o.KnownProxies.Clear();
+});
 
 var app = builder.Build();
 
-// Configure the HTTP request pipeline.
-if (!app.Environment.IsDevelopment())
-{
-    app.UseExceptionHandler("/Error", createScopeForErrors: true);
-    // The default HSTS value is 30 days. You may want to change this for production scenarios, see https://aka.ms/aspnetcore-hsts.
-    app.UseHsts();
-}
-app.UseStatusCodePagesWithReExecute("/not-found", createScopeForStatusCodePages: true);
-app.UseHttpsRedirection();
+if (string.IsNullOrEmpty(token))
+    app.Logger.LogWarning("No GitHub:Token configured; GitHub API calls are limited to 60 requests/hour");
+if (!UbuntuReleases.Available)
+    app.Logger.LogWarning("/usr/share/distro-info/ubuntu.csv not found (install distro-info-data); VMR artifacts will not be matched");
 
+app.UseForwardedHeaders();
+if (!app.Environment.IsDevelopment())
+    app.UseExceptionHandler("/Error", createScopeForErrors: true);
+app.UseStatusCodePagesWithReExecute("/not-found", createScopeForStatusCodePages: true);
 app.UseAntiforgery();
 
+app.MapHealthChecks("/healthz");
 app.MapStaticAssets();
-app.MapRazorComponents<App>()
-    .AddInteractiveServerRenderMode();
+app.MapRazorComponents<App>();
 
 app.Run();

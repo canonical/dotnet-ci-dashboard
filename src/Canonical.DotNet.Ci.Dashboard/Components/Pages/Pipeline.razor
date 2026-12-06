@@ -1,0 +1,223 @@
+@page "/"
+@page "/pipelines/{Slug}"
+@attribute [StreamRendering]
+@inject IOptions<DashboardSettings> Settings
+@inject PipelineService Pipelines
+@inject ILogger<Pipeline> Logger
+@inject NavigationManager Nav
+
+<PageTitle>@(settings?.Title ?? "Not found") · .NET CI Dashboard</PageTitle>
+
+<div class="p-panel">
+    <div class="p-panel__header is-sticky">
+        <h1 class="p-panel__title">@(settings?.Title ?? "Pipeline not found")</h1>
+        @if (view?.Run is { } current)
+        {
+            <div class="p-panel__controls">
+                <span class="@LabelClass(Status(current.Status, current.Conclusion))">Run #@current.RunNumber: @Status(current.Status, current.Conclusion)</span>
+                <a class="p-button u-no-margin--bottom" href="@Nav.Uri" title="Data is cached for up to 5 minutes">Refresh</a>
+            </div>
+        }
+    </div>
+
+    <div class="p-panel__content">
+        <div class="u-fixed-width">
+            @if (settings is null)
+            {
+                <div class="p-notification--negative"><div class="p-notification__content">
+                    <p class="p-notification__message">No pipeline called “@Slug” is configured.</p>
+                </div></div>
+            }
+            else if (error is not null)
+            {
+                <div class="p-notification--negative"><div class="p-notification__content">
+                    <h5 class="p-notification__title">Could not load data from GitHub</h5>
+                    <p class="p-notification__message">@error</p>
+                </div></div>
+            }
+            else if (view is null)
+            {
+                <p><i class="p-icon--spinner u-animation--spin"></i> Loading @settings.Title…</p>
+            }
+            else if (view.Run is not { } run)
+            {
+                <p>No runs found for <code>@settings.Workflow</code>.</p>
+            }
+            else
+            {
+                <p class="u-text--muted">
+                    @settings.Description
+                    <a href="https://github.com/@settings.Repository/actions/workflows/@settings.Workflow">@settings.Repository · @settings.Workflow</a>
+                </p>
+
+                <table class="p-table--mobile-card" aria-label="Run summary">
+                    <thead><tr><th>Run</th><th>Started</th><th>Duration</th><th>Trigger</th><th>Commit</th></tr></thead>
+                    <tbody><tr>
+                        <td aria-label="Run"><a href="@run.HtmlUrl">#@run.RunNumber</a>@(run.RunAttempt > 1 ? $" (attempt {run.RunAttempt})" : "")</td>
+                        <td aria-label="Started">@Date(run.RunStartedAt) <span class="u-text--muted">(@Ago(run.RunStartedAt ?? run.CreatedAt))</span></td>
+                        <td aria-label="Duration">@Duration(view.Duration)</td>
+                        <td aria-label="Trigger">@run.Event</td>
+                        <td aria-label="Commit"><a href="https://github.com/@settings.Repository/commit/@run.HeadSha"><code>@run.HeadSha[..7]</code></a> on @run.HeadBranch</td>
+                    </tr></tbody>
+                </table>
+
+                <h2 class="p-heading--4">Recent runs</h2>
+                <p>
+                    @foreach (var r in view.RecentRuns)
+                    {
+                        var s = Status(r.Status, r.Conclusion);
+                        <a class="p-chip--@ChipKind(s) @(r.Id == run.Id ? "is-selected" : "")" href="pipelines/@settings.Slug?run=@r.Id"
+                           title="@s · @Date(r.RunStartedAt ?? r.CreatedAt)" aria-current="@(r.Id == run.Id ? "true" : null)">
+                            <span class="p-chip__value">#@r.RunNumber · @((r.RunStartedAt ?? r.CreatedAt).ToString("MMM d"))</span>
+                        </a>
+                    }
+                </p>
+
+                <h2 class="p-heading--4">Summary</h2>
+                <p>
+                    @foreach (var stage in settings.Stages)
+                    {
+                        var all = view.Rows.SelectMany(r => r.Cells.Values).SelectMany(c => c).Where(s => s.Stage == stage.Name).ToList();
+                        <span class="p-chip">
+                            <span class="p-chip__lead">@stage.Name</span>
+                            <span class="p-chip__value">
+                                @all.Count(s => s.Status == StageStatus.Success)/@all.Count passed
+                                @foreach (var g in all.Where(s => s.Status != StageStatus.Success).GroupBy(s => s.Status))
+                                {
+                                    <text> · @g.Count() @g.Key.ToString().ToLowerInvariant()</text>
+                                }
+                            </span>
+                        </span>
+                    }
+                </p>
+
+                <div class="matrix">
+                    <table aria-label="Results by .NET version and Ubuntu release">
+                        <thead>
+                            <tr>
+                                <th>.NET</th>
+                                @foreach (var series in view.Series)
+                                {
+                                    <th>Ubuntu @(UbuntuReleases.VersionOf(series)) <span class="u-text--muted">@series</span></th>
+                                }
+                            </tr>
+                        </thead>
+                        <tbody>
+                            @foreach (var row in view.Rows)
+                            {
+                                <tr>
+                                    <th scope="row">
+                                        .NET @row.Version
+                                        @if (row.SourceRef is not null)
+                                        {
+                                            <br /><code>@row.SourceRef</code>
+                                        }
+                                    </th>
+                                    @foreach (var series in view.Series)
+                                    {
+                                        <td>
+                                            @if (!row.Cells.TryGetValue(series, out var stages))
+                                            {
+                                                <span class="u-text--muted">Not in matrix</span>
+                                            }
+                                            else
+                                            {
+                                                @foreach (var stage in settings.Stages)
+                                                {
+                                                    var s = stages.FirstOrDefault(x => x.Stage == stage.Name);
+                                                    <div class="stage">
+                                                        @if (s is null)
+                                                        {
+                                                            <span class="p-status-label">@stage.Name</span> <span class="u-text--muted">no job</span>
+                                                        }
+                                                        else
+                                                        {
+                                                            <StageLine Result="s" />
+                                                            @if (s.PreviousAttempts.Count > 0)
+                                                            {
+                                                                <details>
+                                                                    <summary>@s.PreviousAttempts.Count earlier attempt@(s.PreviousAttempts.Count > 1 ? "s" : "")</summary>
+                                                                    @foreach (var a in s.PreviousAttempts)
+                                                                    {
+                                                                        <div class="stage">
+                                                                            <span class="u-text--muted">Attempt @a.Job.RunAttempt:</span>
+                                                                            <StageLine Result="a" />
+                                                                        </div>
+                                                                    }
+                                                                </details>
+                                                            }
+                                                        }
+                                                    </div>
+                                                }
+                                            }
+                                        </td>
+                                    }
+                                </tr>
+                            }
+                        </tbody>
+                    </table>
+                </div>
+
+                @if (view.Rows.SelectMany(r => r.Cells.Values).SelectMany(c => c).Any(s => s.Status == StageStatus.Blocked))
+                {
+                    <p class="u-text--muted">
+                        <span class="p-status-label--caution">Blocked</span> means the job failed only because an earlier stage produced nothing to download.
+                    </p>
+                }
+
+                @if (view.UnmatchedJobs.Count > 0)
+                {
+                    <h2 class="p-heading--4">Other jobs</h2>
+                    <table aria-label="Jobs outside the matrix">
+                        <thead><tr><th>Job</th><th>Status</th><th>Duration</th></tr></thead>
+                        <tbody>
+                            @foreach (var j in view.UnmatchedJobs.OrderBy(j => j.Name))
+                            {
+                                var s = PipelineService.GetStatus(j, settings).Status;
+                                <tr>
+                                    <td><a href="@j.HtmlUrl">@j.Name</a></td>
+                                    <td><span class="@LabelClass(s)">@s</span></td>
+                                    <td>@Duration(j.Duration)</td>
+                                </tr>
+                            }
+                        </tbody>
+                    </table>
+                }
+            }
+        </div>
+    </div>
+</div>
+
+@code {
+    [Parameter] public string? Slug { get; set; }
+    [SupplyParameterFromQuery(Name = "run")] public long? RunId { get; set; }
+
+    private PipelineSettings? settings;
+    private PipelineView? view;
+    private string? error;
+
+    protected override async Task OnInitializedAsync()
+    {
+        var all = Settings.Value.Pipelines;
+        settings = Slug is null ? all.FirstOrDefault() : all.FirstOrDefault(p => p.Slug == Slug);
+        if (settings is null)
+            return;
+        try
+        {
+            view = await Pipelines.GetAsync(settings, RunId);
+        }
+        catch (Exception ex)
+        {
+            Logger.LogError(ex, "Error loading pipeline {Slug}", settings.Slug);
+            error = ex.Message;
+        }
+    }
+
+    private static string ChipKind(StageStatus s) => s switch
+    {
+        StageStatus.Success => "positive",
+        StageStatus.Failure => "negative",
+        StageStatus.Cancelled or StageStatus.Blocked => "caution",
+        _ => "information",
+    };
+}

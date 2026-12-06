@@ -1,0 +1,47 @@
+/* Overrides layered on top of Vanilla Framework. */
+
+/* Keep the side-nav logo link white in all link states (as in dotnet-stats). */
+.p-panel .p-panel__logo,
+.p-panel .p-panel__logo:visited,
+.p-panel .p-panel__logo:hover,
+.p-panel .p-panel__logo:active,
+.p-panel .p-panel__logo:focus,
+.p-panel__logo-name {
+  color: #fff;
+}
+
+/* The build matrix can be wider than the screen. */
+.matrix {
+  overflow-x: auto;
+}
+
+.matrix table {
+  min-width: 48rem;
+}
+
+.matrix td,
+.matrix th {
+  vertical-align: top;
+}
+
+.stage + .stage {
+  margin-top: 0.5rem;
+}
+
+.stage [class^="p-status-label"] {
+  min-width: 5.5rem;
+  text-align: center;
+}
+
+/* Highlight the run being displayed. */
+.p-chip--positive.is-selected,
+.p-chip--negative.is-selected,
+.p-chip--caution.is-selected,
+.p-chip--information.is-selected {
+  outline: 2px solid currentColor;
+}
+
+/* Narrow hash column so commit messages get the room. */
+td.commit {
+  width: 7rem;
+}

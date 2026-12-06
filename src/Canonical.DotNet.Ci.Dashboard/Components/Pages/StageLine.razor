@@ -1,0 +1,29 @@
+@* One stage of a matrix cell: status, duration, failing step, log and artifact links. *@
+<span class="@LabelClass(Result.Status)">@Result.Stage</span>
+<a href="@Result.Job.HtmlUrl" title="Open job log">@Result.Status</a>
+@if (Result.Job.Duration is { } d)
+{
+    <span class="u-text--muted">· @Duration(d)</span>
+}
+@if (Result.FailedStep is not null)
+{
+    <br /><small class="u-text--muted">Failed at: @Result.FailedStep</small>
+}
+@if (Result.Artifact is { } a)
+{
+    <br />
+    <small>
+        @if (a.Expired)
+        {
+            <span class="u-text--muted">Artifact expired (@Size(a.SizeInBytes))</span>
+        }
+        else
+        {
+            <a href="@Result.ArtifactUrl" title="@a.Name">Artifact · @Size(a.SizeInBytes)</a>
+        }
+    </small>
+}
+
+@code {
+    [Parameter, EditorRequired] public StageResult Result { get; set; } = default!;
+}
