@@ -1,0 +1,20 @@
+{
+ "total_count": 1,
+ "workflow_runs": [
+  {
+   "id": 42683025775,
+   "run_number": 51,
+   "run_attempt": 1,
+   "status": "completed",
+   "conclusion": "success",
+   "event": "pull_request",
+   "head_sha": "576537130f12ea513dd22d0bb4734e40600488e6",
+   "head_branch": "feat/dotnet11-ga-dotnet8,9-eol",
+   "html_url": "https://github.com/canonical/dotnet-content-snaps/actions/runs/42683025775",
+   "path": ".github/workflows/dotnet-60.yaml",
+   "created_at": "2026-11-09T19:24:26Z",
+   "run_started_at": "2026-11-09T19:24:26Z",
+   "updated_at": "2026-11-09T19:38:16Z"
+  }
+ ]
+}

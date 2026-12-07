@@ -12,10 +12,26 @@ public static class SnapHealth
     /// <param name="runs">Latest non-PR run per workflow path of the snap repo.</param>
     /// <param name="releases">Upstream releases, newest first; null when they could not be read (the caller reports that).</param>
     public static IReadOnlyList<SnapSignal> Evaluate(
-        SnapOptions s, SnapStoreView store, IReadOnlyList<WorkflowRun> runs, IReadOnlyList<Release>? releases, DateTimeOffset now)
+        SnapOptions s, SnapStoreView store, IReadOnlyList<WorkflowRun> runs, IReadOnlyList<Release>? releases, DateTimeOffset now,
+        IReadOnlyList<StreamView>? streams = null)
     {
-        var tracked = s.Workflows.Count == 0 ? runs : runs.Where(r => s.Workflows.Any(w => r.Path == $".github/workflows/{w}")).ToList();
+        var workflows = s.Workflows.Concat(s.Streams.Select(x => x.Workflow)).ToList();
+        var tracked = workflows.Count == 0 ? runs : runs.Where(r => workflows.Any(w => r.Path == $".github/workflows/{w}")).ToList();
         var signals = new List<SnapSignal> { Build(tracked) };
+        if (streams is { Count: > 0 })
+        {
+            // Each stream is its own track: Promotion and Freshness look at the stream channels, not one snap's map.
+            var channels = streams.SelectMany(x => x.Channels.Select(c => c with { Track = x.Stream.Title })).ToList();
+            signals.Add(StreamUpstream(streams));
+            // Stream versions are all semver, so stable != edge within the lag is a real pending promotion (blue, not green).
+            var pending = streams.Where(x => x.Stable is not null && x.Edge is not null && x.Stable.Version != x.Edge.Version)
+                .Select(x => $"{x.Stream.Title}: edge {x.Edge!.Version} vs stable {x.Stable!.Version}").ToList();
+            var promotion = Promotion(channels);
+            signals.Add(promotion.Level == Signal.Ok && pending.Count > 0
+                ? new("Promotion", Signal.Info, $"Awaiting promotion ({string.Join("; ", pending)})") : promotion);
+            signals.Add(Freshness(channels.Count == 0 ? null : channels.Max(c => c.CreatedAt), now));
+            return signals;
+        }
         if (s.Upstream is not "" && releases is not null)
             signals.Add(Upstream(store.Latest.Stable?.Version, releases, s.TrackPrereleases));
         signals.Add(Promotion(store.Channels));
@@ -25,9 +41,10 @@ public static class SnapHealth
 
     /// <summary>Content snaps group: Build over the supported workflows, Freshness of the stalest supported snap.</summary>
     public static IReadOnlyList<SnapSignal> EvaluateContent(
-        ContentSnapsOptions c, IReadOnlyDictionary<string, SnapStoreView?> store, IReadOnlyDictionary<string, WorkflowRun> runs, DateTimeOffset now)
+        ContentSnapsOptions c, IReadOnlyList<ContentVersion> versions, IReadOnlyDictionary<string, SnapStoreView?> store,
+        IReadOnlyDictionary<string, WorkflowRun> runs, DateTimeOffset now)
     {
-        var supported = c.Versions.Where(v => v.Supported).ToList();
+        var supported = versions.Where(v => v.Supported).ToList();
         var tracked = supported.Select(v => runs.GetValueOrDefault($".github/workflows/{v.Workflow}")).OfType<WorkflowRun>().ToList();
         var stalest = supported
             .SelectMany(v => c.Kinds.Select(k => ContentSnapsOptions.SnapName(k, v)))
@@ -61,6 +78,19 @@ public static class SnapHealth
         return newest is null ? new("Upstream", Signal.Info, "No upstream releases")
             : SnapService.IsPublishedRelease(newest.TagName, stable) ? new("Upstream", Signal.Ok, $"Stable is upstream {newest.TagName}")
             : new("Upstream", Signal.Warn, $"Stable {stable ?? "—"} behind upstream {newest.TagName}");
+    }
+
+    /// <summary>Each stream's edge (where the repo publishes new upstream builds) matches its Microsoft buildinfo.</summary>
+    static SnapSignal StreamUpstream(IReadOnlyList<StreamView> streams)
+    {
+        var problems = streams
+            .Select(x => x.Upstream is null ? $"{x.Stream.Title}: upstream unavailable"
+                : !SnapService.IsPublishedRelease(x.Upstream.ReleaseTag, x.Edge?.Version) ? $"{x.Stream.Title}: edge {x.Edge?.Version ?? "—"} behind {x.Upstream.ReleaseTag}"
+                : null)
+            .OfType<string>().ToList();
+        return problems.Count > 0
+            ? new("Upstream", Signal.Warn, string.Join("; ", problems))
+            : new("Upstream", Signal.Ok, $"{string.Join(", ", streams.Select(x => x.Stream.Title))} edge match upstream");
     }
 
     /// <summary>Per track: edge published more than <see cref="PromotionLagDays"/> after stable with a different version.</summary>

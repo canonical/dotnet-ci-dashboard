@@ -40,8 +40,15 @@ public class DashboardFactory : WebApplicationFactory<Program>
             : path.EndsWith("/runs/47249919690/artifacts") ? "packages-artifacts.json"
             : path.EndsWith("/artifacts") ? "vmr-artifacts.json"
             : path == "/v2/snaps/info/powershell" ? "snap-powershell.json"
+            : path == "/v2/snaps/info/powershell-preview" ? "snap-powershell-preview.json"
+            : path.StartsWith("/pwsh-buildinfo-") ? $"{path[1..]}.json"
             : path == "/v2/snaps/info/dotnet-sdk-70" ? null // does not exist in the store
             : path.StartsWith("/v2/snaps/info/") ? "snap-netcoredbg.json"
+            : path == "/dotnet/release-metadata/releases-index.json" ? "dotnet-releases-index.json"
+            : path == "/repos/canonical/dotnet-content-snaps/contents/snaps" ? "content-snaps-dirs.json"
+            : path == "/repos/canonical/dotnet-content-snaps/actions/workflows" ? "content-snaps-workflows.json"
+            : Regex.IsMatch(path, "/dotnet-content-snaps/actions/workflows/dotnet-\\d+\\.yaml/runs$") ? "content-dotnet-60-runs.json"
+            : path == "/repos/canonical/powershell-snaps/actions/runs" ? "powershell-repo-runs.json"
             : path.EndsWith("/actions/runs") ? "snap-repo-runs.json"
             : Regex.IsMatch(path, "^/repos/[^/]+/[^/]+$") ? "repo.json"
             : path.EndsWith("/releases") ? "netcoredbg-releases.json"
@@ -124,7 +131,9 @@ public class PagesSmokeTests : IClassFixture<DashboardFactory>
         Assert.Equal(HttpStatusCode.OK, r.StatusCode);
         Assert.Contains("p-chip", html);
         Assert.Contains("<strong>Content snaps</strong>", html);
-        Assert.Contains("lts/stable</code> 7.4.22", html);
+        Assert.Contains("<div>LTS: 7.4.22</div>", html);
+        Assert.Contains("<div>Preview: 7.7.0-rc.1</div>", html);
+        Assert.DoesNotContain("PowerShell Preview", html); // one row and one sidebar entry for all PowerShell streams
         Assert.Contains("href=\"snaps\" aria-current=\"page\"", html);
         Assert.DoesNotContain("p-notification--negative", html);
     }
@@ -136,6 +145,15 @@ public class PagesSmokeTests : IClassFixture<DashboardFactory>
         Assert.Contains("Previously provided", html);
         Assert.Contains("dotnet-sdk-80", html);
         Assert.Contains("<span title=\"dotnet-sdk-70 is not provided\">—</span>", html);
+
+        var eol = html[html.IndexOf("Previously provided")..];
+        foreach (var v in new[] { "8.0", "9.0", "7.0", "6.0" }) Assert.Contains($"<strong>{v}</strong>", eol); // from Microsoft's index
+        Assert.DoesNotContain("<strong>10.0</strong>", eol);
+        Assert.Contains("EOL 2026-11-10", eol);
+        // EOL versions still link their workflow's newest run (a pull_request run on GitHub), not "—".
+        Assert.Contains("href=\"https://github.com/canonical/dotnet-content-snaps/actions/runs/42683025775\"", eol);
+        Assert.Contains("actions/workflows/dotnet-60.yaml", eol);
+        Assert.Contains("Passed", eol);
     }
 
     [Fact]
@@ -143,9 +161,15 @@ public class PagesSmokeTests : IClassFixture<DashboardFactory>
     {
         var client = factory.CreateClient();
         var ps = await client.GetStringAsync("/snaps/powershell");
-        Assert.Contains("lts/stable", ps);
+        Assert.Contains("Release streams", ps);
+        Assert.Contains("lts/*", ps);
+        Assert.Contains("powershell-preview", ps);
+        Assert.Contains("v7.7.0-rc.1", ps); // preview compared with the preview buildinfo, not the newest stable release
+        Assert.DoesNotContain("Behind upstream", ps);
+        Assert.Contains("Pending promotion", ps); // lts/stable 7.4.22 vs lts/edge 7.6.10
         Assert.Contains("PowerShell for every system!", ps);
-        Assert.DoesNotContain("Upstream commits", ps); // semver edge, no sha to compare
+        Assert.DoesNotContain("Upstream releases", ps);
+        Assert.DoesNotContain("Upstream commits", ps);
 
         var r = await client.GetAsync("/snaps/dotnet");
         var dotnet = await r.Content.ReadAsStringAsync();
@@ -217,8 +241,7 @@ public class FailureTests
 
         var html = await factory.CreateClient().GetStringAsync("/snaps/powershell");
 
-        Assert.Contains("lts/stable", html);
-        Assert.Contains("Upstream releases", html);
+        Assert.Contains("Release streams", html);
         Assert.DoesNotContain("p-notification--negative", html);
     }
 
@@ -246,7 +269,8 @@ public class FailureTests
         Assert.True(bad.Failed);
         Assert.Contains("'content' is reserved", bad.FailureMessage);
         Assert.True(v.Validate(null, o with { Snaps = [new() { Name = "x", Repository = "r", UpstreamBranch = "main" }] }).Failed);
-        Assert.True(v.Validate(null, o with { ContentSnaps = o.ContentSnaps! with { Versions = [new() { Version = "8.0" }] } }).Failed);
+        Assert.True(v.Validate(null, o with { Snaps = [new() { Name = "x", Repository = "r", Streams = [new() { Snap = "x", Workflow = "w.yaml", BuildInfo = "http://insecure" }] }] }).Failed);
+        Assert.True(v.Validate(null, o with { ContentSnaps = o.ContentSnaps! with { Kinds = [] } }).Failed);
     }
 
     [Fact]

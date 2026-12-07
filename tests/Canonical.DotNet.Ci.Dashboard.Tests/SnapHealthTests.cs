@@ -83,6 +83,33 @@ public class SnapHealthTests
         Assert.DoesNotContain(Eval(s: new SnapOptions { Name = "dotnet", Repository = "canonical/dotnet-snap" }), x => x.Name == "Upstream");
 
     [Fact]
+    public void Streams_compare_each_edge_with_its_own_buildinfo()
+    {
+        SnapStream St(string title, string snap, string track, string wf) => new() { Title = title, Snap = snap, Track = track, Workflow = wf, BuildInfo = "https://aka.ms/x" };
+        var s = new SnapOptions { Name = "powershell", Repository = "canonical/powershell-snaps", Upstream = "PowerShell/PowerShell",
+            Streams = [St("Stable", "powershell", "latest", "powershell-stable.yaml"), St("LTS", "powershell", "lts", "powershell-lts.yaml"), St("Preview", "powershell-preview", "latest", "powershell-preview.yaml")] };
+        StreamView V(int i, string stable, string edge, string tag, int stableDays = 5, int edgeDays = 5) =>
+            new(s.Streams[i], Ch("stable", stable, stableDays), Ch("edge", edge, edgeDays), new(tag, Now), null, null);
+        IReadOnlyList<SnapSignal> E(params StreamView[] v) =>
+            SnapHealth.Evaluate(s, Store(), [Run("powershell-preview.yaml", conclusion: "failure")], null, Now, v);
+
+        // Preview on the newest rc is up to date even though a newer stable release exists upstream.
+        var ok = E(V(0, "7.7.0", "7.7.0", "v7.7.0"), V(2, "7.7.0-rc.1", "7.7.0-rc.1", "v7.7.0-rc.1"));
+        Assert.Equal(Signal.Ok, Get(ok, "Upstream").Level);
+        Assert.Equal(Signal.Fail, Get(ok, "Build").Level); // stream workflows are tracked without listing Workflows
+
+        var behind = E(V(1, "7.4.22", "7.6.9", "v7.6.10", stableDays: 40, edgeDays: 10));
+        Assert.Equal((Signal.Warn, "LTS: edge 7.6.9 behind v7.6.10"), (Get(behind, "Upstream").Level, Get(behind, "Upstream").Detail));
+        Assert.Contains("LTS: edge 7.6.9 vs stable 7.4.22", Get(behind, "Promotion").Detail);
+        var pending = Get(E(V(1, "7.4.22", "7.6.10", "v7.6.10", stableDays: 6, edgeDays: 0)), "Promotion");
+        Assert.Equal((Signal.Info, "Awaiting promotion (LTS: edge 7.6.10 vs stable 7.4.22)"), (pending.Level, pending.Detail));
+        Assert.Equal(Signal.Ok, Get(ok, "Promotion").Level);
+
+        var unavailable = E(new StreamView(s.Streams[0], null, null, null, "boom", null));
+        Assert.Equal("Stable: upstream unavailable", Get(unavailable, "Upstream").Detail);
+    }
+
+    [Fact]
     public void Overall_is_the_worst_signal()
     {
         var view = new SnapHealthView(PowerShell, Store(), [new("A", Signal.Ok, ""), new("B", Signal.Fail, ""), new("C", Signal.Warn, "")], null);
@@ -96,12 +123,12 @@ public class SnapHealthTests
         {
             Repository = "canonical/dotnet-content-snaps",
             Kinds = [new() { Prefix = "dotnet-sdk" }],
-            Versions = [new() { Version = "8.0", Supported = true, Workflow = "dotnet-80.yaml" }, new() { Version = "6.0", Workflow = "dotnet-60.yaml" }],
         };
+        ContentVersion[] versions = [new("8.0", true, "active", null, "dotnet-80.yaml"), new("6.0", false, "eol", "2024-11-12", "dotnet-60.yaml")];
         var store = new Dictionary<string, SnapStoreView?> { ["dotnet-sdk-80"] = Store(Ch("stable", "8.0.1", 120)), ["dotnet-sdk-60"] = null };
         var runs = new Dictionary<string, WorkflowRun> { [".github/workflows/dotnet-60.yaml"] = Run("dotnet-60.yaml", conclusion: "failure"), [".github/workflows/dotnet-80.yaml"] = Run("dotnet-80.yaml") };
 
-        var s = SnapHealth.EvaluateContent(c, store, runs, Now);
+        var s = SnapHealth.EvaluateContent(c, versions, store, runs, Now);
 
         Assert.Equal(Signal.Ok, Get(s, "Build").Level);
         Assert.Equal(Signal.Warn, Get(s, "Freshness").Level);

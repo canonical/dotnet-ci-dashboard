@@ -43,13 +43,26 @@ public record SnapOptions
     /// <summary>Workflow file names that count for the Build signal; empty = every workflow in the repo.</summary>
     public List<string> Workflows { get; set; } = [];
     public bool TrackPrereleases { get; set; }
+    /// <summary>Release streams of one product across tracks and snaps (PowerShell stable, LTS, preview); empty for plain snaps.</summary>
+    public List<SnapStream> Streams { get; set; } = [];
+}
+
+/// <summary>One upstream release line published to <c>{Snap}</c> on <c>{Track}/edge</c>, then promoted to <c>{Track}/stable</c>.</summary>
+public record SnapStream
+{
+    public string Title { get; set; } = "";
+    public string Snap { get; set; } = "";
+    public string Track { get; set; } = "latest";
+    public string Workflow { get; set; } = "";
+    /// <summary>Microsoft buildinfo JSON with the upstream <c>ReleaseTag</c> for this stream.</summary>
+    public string BuildInfo { get; set; } = "";
 }
 
 public record ContentSnapsOptions
 {
     public string Repository { get; set; } = "";
+    /// <summary>Display text per snap prefix; which versions exist comes from the repo's <c>snaps/</c> directory.</summary>
     public List<ContentKind> Kinds { get; set; } = [];
-    public List<ContentVersion> Versions { get; set; } = [];
 
     /// <summary>"dotnet-sdk" + "8.0" = "dotnet-sdk-80".</summary>
     public static string SnapName(ContentKind k, ContentVersion v) => $"{k.Prefix}-{v.Version.Replace(".", "")}";
@@ -60,13 +73,6 @@ public record ContentKind
     public string Prefix { get; set; } = "";
     public string Title { get; set; } = "";
     public string Description { get; set; } = "";
-}
-
-public record ContentVersion
-{
-    public string Version { get; set; } = "";
-    public bool Supported { get; set; }
-    public string Workflow { get; set; } = "";
 }
 
 public class DashboardOptionsValidator : IValidateOptions<DashboardOptions>
@@ -101,13 +107,15 @@ public class DashboardOptionsValidator : IValidateOptions<DashboardOptions>
                 errors.Add("Snap name 'content' is reserved for the /snaps/content page.");
             if (!string.IsNullOrWhiteSpace(s.UpstreamBranch) && string.IsNullOrWhiteSpace(s.Upstream))
                 errors.Add($"Snap '{s.Name}' has UpstreamBranch but no Upstream.");
+            foreach (var st in s.Streams)
+                if (string.IsNullOrWhiteSpace(st.Snap) || string.IsNullOrWhiteSpace(st.Track) || string.IsNullOrWhiteSpace(st.Workflow)
+                    || !Uri.TryCreate(st.BuildInfo, UriKind.Absolute, out var u) || u.Scheme != "https")
+                    errors.Add($"Snap '{s.Name}' stream '{st.Title}' needs Snap, Track, Workflow and an https BuildInfo URL.");
         }
         if (o.ContentSnaps is { } c)
         {
-            if (string.IsNullOrWhiteSpace(c.Repository) || c.Kinds.Count == 0 || c.Versions.Count == 0)
-                errors.Add("Dashboard:ContentSnaps needs Repository, Kinds and Versions.");
-            foreach (var v in c.Versions.Where(v => string.IsNullOrWhiteSpace(v.Workflow)))
-                errors.Add($"Content snaps version '{v.Version}' needs a Workflow.");
+            if (string.IsNullOrWhiteSpace(c.Repository) || c.Kinds.Count == 0)
+                errors.Add("Dashboard:ContentSnaps needs Repository and Kinds.");
         }
         return errors.Count == 0 ? ValidateOptionsResult.Success : ValidateOptionsResult.Fail(errors);
     }

@@ -41,15 +41,26 @@
                                 var v = row.View!;
                                 var latest = v.Store.Latest;
                                 <td><SignalChip Name="@v.Overall.ToString()" Level="@v.Overall" Detail="Worst signal" /></td>
-                                <td>@(latest.Stable?.Version ?? "—")</td>
-                                <td>@(latest.Edge?.Version ?? "—")</td>
-                                <td>
-                                    @foreach (var c in v.Store.Channels.Where(c => c.Track != "latest" || c.Risk is not ("stable" or "edge")))
-                                    {
-                                        <div><code>@c.Name</code> @c.Version</div>
-                                    }
-                                </td>
-                                <td>@Format.Ago(v.Store.Channels.Count == 0 ? null : v.Store.Channels.Max(c => c.CreatedAt))</td>
+                                @if (v.Streams is { } streams)
+                                {
+                                    // One row per product: each stream (Stable, LTS, Preview) is its own track or snap.
+                                    <td>@foreach (var x in streams) { <div>@x.Stream.Title: @(x.Stable?.Version ?? "—")</div> }</td>
+                                    <td>@foreach (var x in streams) { <div>@x.Stream.Title: @(x.Edge?.Version ?? "—")</div> }</td>
+                                    <td>—</td>
+                                    <td>@Format.Ago(streams.SelectMany(x => x.Channels).Select(c => (DateTimeOffset?)c.CreatedAt).Max())</td>
+                                }
+                                else
+                                {
+                                    <td>@(latest.Stable?.Version ?? "—")</td>
+                                    <td>@(latest.Edge?.Version ?? "—")</td>
+                                    <td>
+                                        @foreach (var c in v.Store.Channels.Where(c => c.Track != "latest" || c.Risk is not ("stable" or "edge")))
+                                        {
+                                            <div><code>@c.Name</code> @c.Version</div>
+                                        }
+                                    </td>
+                                    <td>@Format.Ago(v.Store.Channels.Count == 0 ? null : v.Store.Channels.Max(c => c.CreatedAt))</td>
+                                }
                                 <td>
                                     @if (s.Upstream is "")
                                     {
@@ -80,7 +91,7 @@
                         <tr>
                             <td>
                                 <a href="snaps/content"><strong>Content snaps</strong></a>
-                                <br /><span class="u-text--muted">@(cs.Kinds.Count * cs.Versions.Count(v => v.Supported)) supported .NET runtime and SDK snaps</span>
+                                <br /><span class="u-text--muted">.NET runtime and SDK snaps</span>
                             </td>
                             @if (content is null)
                             {
@@ -94,7 +105,7 @@
                             {
                                 var overall = content.Signals.Max(x => x.Level);
                                 <td><SignalChip Name="@overall.ToString()" Level="@overall" Detail="Worst signal" /></td>
-                                <td colspan="3">.NET @string.Join(", ", cs.Versions.Where(v => v.Supported).Select(v => v.Version))</td>
+                                <td colspan="3">Supported: .NET @string.Join(", ", content.Supported)</td>
                                 <td>@Format.Ago(content.LastPublished)</td>
                                 <td>—</td>
                                 <td>
@@ -120,7 +131,7 @@
 
 @code {
     record Row(SnapHealthView? View, string? Error);
-    record ContentRow(IReadOnlyList<SnapSignal> Signals, DateTimeOffset? LastPublished, int? OpenIssues, string? Error);
+    record ContentRow(IReadOnlyList<SnapSignal> Signals, IReadOnlyList<string> Supported, DateTimeOffset? LastPublished, int? OpenIssues, string? Error);
 
     Dictionary<string, Row> rows = [];
     ContentRow? content;
@@ -143,16 +154,18 @@
         if (Service.ContentSnaps is not { } cs) return null;
         try
         {
-            var store = Service.GetContentStoreAsync(cs);
-            var runs = Service.GetLatestRunsAsync(cs.Repository);
+            var view = Service.GetContentAsync(cs);
+            var runs = Service.GetLatestRunsAsync(cs.Repository); // Build signal: non-PR runs only
             var issues = Service.GetOpenIssuesAsync(cs.Repository);
-            await Task.WhenAll(store, runs, issues);
-            var last = store.Result.Values.SelectMany(v => v?.Channels ?? []).Select(c => (DateTimeOffset?)c.CreatedAt).Max();
-            return new(SnapHealth.EvaluateContent(cs, store.Result, runs.Result, DateTimeOffset.UtcNow), last, issues.Result, null);
+            await Task.WhenAll(view, runs, issues);
+            var v = view.Result;
+            var last = v.Store.Values.SelectMany(x => x?.Channels ?? []).Select(c => (DateTimeOffset?)c.CreatedAt).Max();
+            return new(SnapHealth.EvaluateContent(cs, v.Versions, v.Store, runs.Result, DateTimeOffset.UtcNow),
+                [.. v.Versions.Where(x => x.Supported).Select(x => x.Version)], last, issues.Result, null);
         }
         catch (Exception e) when (GitHubClient.IsSourceError(e))
         {
-            return new([], null, null, e.Message);
+            return new([], [], null, null, e.Message);
         }
     }
 }

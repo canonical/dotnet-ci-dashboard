@@ -36,13 +36,84 @@ public partial class SnapService(HttpClient store, GitHubClient gh, IMemoryCache
             return new SnapStoreView(info.Snap?.Summary, info.Snap?.License, info.Snap?.Publisher?.DisplayName, AllChannels(info), PickChannels(info));
         });
 
-    /// <summary>Store views of every content snap, keyed by snap name; null values are snaps that do not exist.</summary>
-    public async Task<Dictionary<string, SnapStoreView?>> GetContentStoreAsync(ContentSnapsOptions c)
+    /// <summary>Microsoft's buildinfo for a PowerShell stream (absolute URL from config, follows the aka.ms redirect).</summary>
+    public Task<BuildInfo> GetBuildInfoAsync(string url) =>
+        cache.GetOrCreateAsync($"buildinfo:{url}", async e =>
+        {
+            e.AbsoluteExpirationRelativeToNow = GitHubClient.Short;
+            using var r = await store.GetAsync(url);
+            if (!r.IsSuccessStatusCode)
+                throw new HttpRequestException($"Buildinfo {url} returned {(int)r.StatusCode}.");
+            return (await r.Content.ReadFromJsonAsync<BuildInfo>(JsonSerializerOptions.Web))!;
+        })!;
+
+    /// <summary>Each stream's channels, upstream buildinfo and latest run; a buildinfo failure only marks that stream.</summary>
+    public async Task<List<StreamView>> GetStreamsAsync(SnapOptions s, IReadOnlyDictionary<string, WorkflowRun> runs)
     {
-        var names = c.Kinds.SelectMany(k => c.Versions.Select(v => ContentSnapsOptions.SnapName(k, v))).ToList();
-        var views = await Task.WhenAll(names.Select(GetStoreAsync));
-        return names.Zip(views).ToDictionary(x => x.First, x => x.Second);
+        var stores = new Dictionary<string, SnapStoreView>();
+        foreach (var n in s.Streams.Select(x => x.Snap).Distinct())
+            stores[n] = await GetStoreAsync(n) ?? throw new HttpRequestException($"Snap '{n}' is not in the Snap Store.");
+        return [.. await Task.WhenAll(s.Streams.Select(async x =>
+        {
+            var ch = stores[x.Snap].Channels;
+            SnapChannel? Pick(string risk) => ch.FirstOrDefault(c => c.Track == x.Track && c.Risk == risk);
+            var run = runs.GetValueOrDefault($".github/workflows/{x.Workflow}");
+            try { return new StreamView(x, Pick("stable"), Pick("edge"), await GetBuildInfoAsync(x.BuildInfo), null, run); }
+            catch (Exception e) when (GitHubClient.IsSourceError(e)) { return new StreamView(x, Pick("stable"), Pick("edge"), null, e.Message, run); }
+        }))];
     }
+
+    /// <summary>Microsoft's official .NET support data (support phase and EOL date per channel).</summary>
+    public const string ReleasesIndexUrl = "https://builds.dotnet.microsoft.com/dotnet/release-metadata/releases-index.json";
+
+    public Task<List<DotNetChannel>> GetReleasesIndexAsync() =>
+        cache.GetOrCreateAsync("dotnet:releases-index", async e =>
+        {
+            e.AbsoluteExpirationRelativeToNow = GitHubClient.Long;
+            using var r = await store.GetAsync(ReleasesIndexUrl);
+            if (!r.IsSuccessStatusCode)
+                throw new HttpRequestException($"Microsoft releases index returned {(int)r.StatusCode}.");
+            return (await r.Content.ReadFromJsonAsync<DotNetReleasesIndex>(StoreJson))!.ReleasesIndex;
+        })!;
+
+    /// <summary>
+    /// Versions from the repo's <c>snaps/{prefix}-{NN}</c> directories, support from Microsoft's index,
+    /// workflow from the repo's <c>dotnet-{NN}.yaml</c>, store data per snap and the newest run per workflow.
+    /// </summary>
+    public async Task<ContentView> GetContentAsync(ContentSnapsOptions c)
+    {
+        var dirsTask = gh.GetAsync<List<RepoContent>>($"repos/{c.Repository}/contents/snaps", GitHubClient.Short);
+        var indexTask = GetReleasesIndexAsync();
+        var workflowsTask = gh.GetAsync<WorkflowList>($"repos/{c.Repository}/actions/workflows", GitHubClient.Short);
+        await Task.WhenAll(dirsTask, indexTask, workflowsTask);
+
+        var versions = ContentVersions(dirsTask.Result, indexTask.Result, workflowsTask.Result.Workflows);
+        var names = c.Kinds.SelectMany(k => versions.Select(v => ContentSnapsOptions.SnapName(k, v))).ToList();
+        var storeTask = Task.WhenAll(names.Select(GetStoreAsync));
+        var runsTask = Task.WhenAll(versions.Where(v => v.Workflow is not null).Select(async v =>
+            (v.Workflow!, (await gh.GetAsync<RunList>($"repos/{c.Repository}/actions/workflows/{v.Workflow}/runs?per_page=1", GitHubClient.Short)).WorkflowRuns.FirstOrDefault())));
+        var views = await storeTask;
+        var runs = await runsTask;
+        return new(versions, names.Zip(views).ToDictionary(x => x.First, x => x.Second),
+            runs.Where(x => x.Item2 is not null).ToDictionary(x => x.Item1, x => x.Item2!));
+    }
+
+    /// <summary>"dotnet-sdk-80" → 8.0, "dotnet-runtime-110" → 11.0; newest first. Versions missing from Microsoft's index count as supported.</summary>
+    public static List<ContentVersion> ContentVersions(IEnumerable<RepoContent> dirs, IReadOnlyList<DotNetChannel> index, IEnumerable<Workflow> workflows) =>
+        dirs.Where(d => d.Type == "dir").Select(d => ContentDirRegex().Match(d.Name)).Where(m => m.Success)
+            .Select(m => m.Groups[1].Value).Distinct()
+            .Select(nn =>
+            {
+                var version = $"{nn[..^1]}.{nn[^1]}";
+                var ch = index.FirstOrDefault(i => i.ChannelVersion == version);
+                var wf = workflows.Select(w => Path.GetFileName(w.Path)).FirstOrDefault(f => f == $"dotnet-{nn}.yaml" || f == $"dotnet-{nn}.yml");
+                return new ContentVersion(version, ch?.SupportPhase != "eol", ch?.SupportPhase, ch?.EolDate, wf);
+            })
+            .OrderByDescending(v => Version.Parse(v.Version))
+            .ToList();
+
+    [GeneratedRegex(@"^[a-z-]+-(\d{2,3})$")]
+    private static partial Regex ContentDirRegex();
 
     /// <summary>One entry per (track, risk), preferring amd64; latest track first, risks stable → edge.</summary>
     public static IReadOnlyList<SnapChannel> AllChannels(StoreInfo info) => info.ChannelMap
@@ -104,11 +175,12 @@ public partial class SnapService(HttpClient store, GitHubClient gh, IMemoryCache
     {
         var storeTask = GetStoreAsync(s.Name);
         var runsTask = GetLatestRunsAsync(s.Repository);
-        var releasesTask = s.Upstream is "" ? Task.FromResult(new List<Release>()) : GetReleasesAsync(s);
+        var releasesTask = s.Upstream is "" || s.Streams.Count > 0 ? Task.FromResult(new List<Release>()) : GetReleasesAsync(s);
         var issuesTask = GetOpenIssuesAsync(s.Repository);
 
         var storeView = await storeTask ?? throw new HttpRequestException($"Snap '{s.Name}' is not in the Snap Store.");
         var runs = await runsTask;
+        var streams = s.Streams.Count == 0 ? null : await GetStreamsAsync(s, runs);
         List<Release>? releases = null;
         int? issues = null;
         var extra = new List<SnapSignal>();
@@ -117,8 +189,8 @@ public partial class SnapService(HttpClient store, GitHubClient gh, IMemoryCache
         try { issues = await issuesTask; }
         catch (Exception e) when (GitHubClient.IsSourceError(e)) { extra.Add(new("Issues", Signal.Warn, $"Issue count unavailable: {e.Message}")); }
 
-        var signals = SnapHealth.Evaluate(s, storeView, [.. runs.Values], releases, DateTimeOffset.UtcNow);
-        return new(s, storeView, [.. signals, .. extra], issues);
+        var signals = SnapHealth.Evaluate(s, storeView, [.. runs.Values], releases, DateTimeOffset.UtcNow, streams);
+        return new(s, storeView, [.. signals, .. extra], issues, streams);
     }
 
     public async Task<List<Workflow>> GetWorkflowsAsync(SnapOptions s) =>
@@ -131,6 +203,8 @@ public partial class SnapService(HttpClient store, GitHubClient gh, IMemoryCache
         (await gh.GetAsync<JobList>($"repos/{s.Repository}/actions/runs/{runId}/jobs?per_page=100", GitHubClient.Short)).Jobs;
 }
 
+public record DotNetReleasesIndex(List<DotNetChannel> ReleasesIndex);
+public record DotNetChannel(string ChannelVersion, string SupportPhase, string? EolDate);
 public record StoreInfo(List<StoreChannelEntry> ChannelMap, StoreSnap? Snap = null);
 public record StoreSnap(string? Summary, string? License, StorePublisher? Publisher);
 public record StorePublisher(string? DisplayName);

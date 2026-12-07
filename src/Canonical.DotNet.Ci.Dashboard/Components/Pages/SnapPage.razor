@@ -40,30 +40,96 @@
             @if (error is null && storeView is not null)
             {
                 var channels = storeView.Latest;
-                <div class="row u-sv3">
-                    <div class="col-12">
-                        <div class="p-card">
-                            <h3 class="p-card__title">Channels</h3>
-                            <table aria-label="Store channels">
-                                <thead><tr><th>Channel</th><th>Version</th><th>Revision</th><th>Released</th><th>Architectures</th></tr></thead>
-                                <tbody>
-                                    @foreach (var c in storeView.Channels)
-                                    {
-                                        <tr>
-                                            <td><code>@c.Name</code></td>
-                                            <td>@c.Version</td>
-                                            <td>@c.Revision</td>
-                                            <td>@Format.Date(c.CreatedAt)</td>
-                                            <td>@string.Join(", ", c.Architectures)</td>
-                                        </tr>
-                                    }
-                                </tbody>
-                            </table>
+                @if (streams is not null)
+                {
+                    <div class="row u-sv3">
+                        <div class="col-12">
+                            <div class="p-card">
+                                <h3 class="p-card__title">Release streams</h3>
+                                <p class="u-text--muted">New upstream builds are published to <code>{track}/edge</code>, then promoted to <code>{track}/stable</code>.</p>
+                                <table aria-label="Release streams">
+                                    <thead><tr><th>Stream</th><th>Snap</th><th>Upstream</th><th>Edge</th><th>Stable</th><th>Architectures</th><th>Build</th></tr></thead>
+                                    <tbody>
+                                        @foreach (var x in streams)
+                                        {
+                                            <tr>
+                                                <td><strong>@x.Stream.Title</strong></td>
+                                                <td><a href="https://snapcraft.io/@x.Stream.Snap"><code>@x.Stream.Snap</code></a><br /><span class="u-text--muted">@x.Stream.Track/*</span></td>
+                                                <td>
+                                                    @if (x.Upstream is { } up)
+                                                    {
+                                                        <a href="https://github.com/@snap.Upstream/releases/tag/@up.ReleaseTag">@up.ReleaseTag</a><br /><span class="u-text--muted">@Format.Date(up.ReleaseDate)</span>
+                                                    }
+                                                    else
+                                                    {
+                                                        <span title="@x.UpstreamError">unavailable</span>
+                                                    }
+                                                </td>
+                                                <td>
+                                                    @(x.Edge?.Version ?? "—")
+                                                    @if (x.Edge is not null && x.Upstream is { } u)
+                                                    {
+                                                        <br /><SignalChip Name="@(SnapService.IsPublishedRelease(u.ReleaseTag, x.Edge.Version) ? "Up to date" : "Behind upstream")"
+                                                                    Level="@(SnapService.IsPublishedRelease(u.ReleaseTag, x.Edge.Version) ? Signal.Ok : Signal.Warn)" Detail="Edge vs upstream buildinfo" />
+                                                    }
+                                                </td>
+                                                <td>
+                                                    @(x.Stable?.Version ?? "—")
+                                                    @if (x.Stable is not null && x.Edge is not null && x.Stable.Version != x.Edge.Version)
+                                                    {
+                                                        <br /><SignalChip Name="Pending promotion" Level="Signal.Info" Detail="@($"Edge {x.Edge.Version} published {Format.Ago(x.Edge.CreatedAt)}")" />
+                                                    }
+                                                    @if (x.Stable is not null)
+                                                    {
+                                                        <br /><span class="u-text--muted">@Format.Date(x.Stable.CreatedAt)</span>
+                                                    }
+                                                </td>
+                                                <td>@string.Join(", ", x.Stable?.Architectures ?? x.Edge?.Architectures ?? [])</td>
+                                                <td>
+                                                    @if (x.Run is { } run)
+                                                    {
+                                                        <a href="@run.HtmlUrl"><StatusLabel Status="@run.Status" Conclusion="@run.Conclusion" /></a>
+                                                    }
+                                                    else
+                                                    {
+                                                        <text>—</text>
+                                                    }
+                                                </td>
+                                            </tr>
+                                        }
+                                    </tbody>
+                                </table>
+                            </div>
                         </div>
                     </div>
-                </div>
+                }
+                else
+                {
+                <div class="row u-sv3">
+                        <div class="col-12">
+                            <div class="p-card">
+                                <h3 class="p-card__title">Channels</h3>
+                                <table aria-label="Store channels">
+                                    <thead><tr><th>Channel</th><th>Version</th><th>Revision</th><th>Released</th><th>Architectures</th></tr></thead>
+                                    <tbody>
+                                        @foreach (var c in storeView.Channels)
+                                        {
+                                            <tr>
+                                                <td><code>@c.Name</code></td>
+                                                <td>@c.Version</td>
+                                                <td>@c.Revision</td>
+                                                <td>@Format.Date(c.CreatedAt)</td>
+                                                <td>@string.Join(", ", c.Architectures)</td>
+                                            </tr>
+                                        }
+                                    </tbody>
+                                </table>
+                            </div>
+                        </div>
+                    </div>
+                }
                 <div class="row">
-                    @if (snap.Upstream is not "")
+                    @if (snap.Upstream is not "" && streams is null)
                     {
                         <div class="col-6">
                             <div class="p-card">
@@ -130,6 +196,7 @@
     SnapStoreView? storeView;
     List<Release> releases = [];
     List<GitCommit> commits = [];
+    List<StreamView>? streams;
     string? error;
 
     protected override async Task OnInitializedAsync()
@@ -143,10 +210,12 @@
         try
         {
             var st = Service.GetStoreAsync(snap.Name);
-            var rel = snap.Upstream is "" ? Task.FromResult(new List<Release>()) : Service.GetReleasesAsync(snap);
+            var rel = snap.Upstream is "" || snap.Streams.Count > 0 ? Task.FromResult(new List<Release>()) : Service.GetReleasesAsync(snap);
             await Task.WhenAll(st, rel);
             var view = st.Result ?? throw new HttpRequestException($"Snap '{snap.Name}' is not in the Snap Store.");
             releases = rel.Result;
+            if (snap.Streams.Count > 0)
+                streams = await Service.GetStreamsAsync(snap, await Service.GetLatestRunsAsync(snap.Repository));
             // Commits only feed the commits card, which needs a sha-versioned edge.
             if (snap.Upstream is not "" && SnapService.EdgeSha(view.Latest.Edge?.Version) is not null)
                 commits = await Service.GetCommitsAsync(snap);

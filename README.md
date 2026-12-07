@@ -121,20 +121,34 @@ GitHub repo). Optional fields:
   upstream project, such as `dotnet`. The upstream cards and signal are then hidden.
 - `Workflows`: workflow file names that count for the Build signal, for repos that hold
   several snaps (`powershell-stable.yaml`). Empty means every workflow except `dynamic/*`.
-- `TrackPrereleases`: compare stable with upstream pre-releases too (PowerShell Preview).
+- `TrackPrereleases`: compare stable with upstream pre-releases too.
+- `Streams`: for one product published as several release lines across tracks and
+  snaps. PowerShell has three: Stable (`powershell` `latest/*`), LTS (`powershell`
+  `lts/*`) and Preview (`powershell-preview` `latest/*`). Each stream has `Title`,
+  `Snap`, `Track`, `Workflow` and `BuildInfo`, the Microsoft buildinfo URL that
+  `canonical/powershell-snaps` itself uses to decide what to publish. The product gets
+  one sidebar entry, one `/snaps` row and a "Release streams" table instead of the
+  channels and upstream release cards.
 
 Edge versions are matched to upstream commits when they are a commit sha: `9744e1f`,
 `git.fa072e0` or `0.1.2+git.4a99071`.
 
-The content snaps are one group, configured as kinds × versions; the snap name is
-`{Prefix}-{Version without dots}`, for example `dotnet-sdk-80`. A name that is not in
-the store (such as `dotnet-sdk-70`) shows "—".
+The content snaps are one group. Only the repo and the display text per snap prefix are
+configured; everything else is read live:
+
+- Versions: the repo's `snaps/{prefix}-{NN}` directories (GitHub contents API), so
+  `dotnet-sdk-80` is .NET 8.0.
+- Supported or EOL: `support-phase` and `eol-date` from Microsoft's
+  [releases index](https://builds.dotnet.microsoft.com/dotnet/release-metadata/releases-index.json),
+  cached 24 hours. A version missing from the index counts as supported.
+- Workflow: the repo's `dotnet-{NN}.yaml`, from its workflow list. "Latest run" is the newest
+  run of that workflow of any event, as on GitHub's workflow page.
+- A snap name that is not in the store (such as `dotnet-sdk-70`) shows "—".
 
 ```jsonc
 "ContentSnaps": {
   "Repository": "canonical/dotnet-content-snaps",
-  "Kinds": [ { "Prefix": "dotnet-sdk", "Title": ".NET SDK", "Description": "Builds .NET apps." } ],
-  "Versions": [ { "Version": "8.0", "Supported": true, "Workflow": "dotnet-80.yaml" } ]  // Supported: false = EOL table
+  "Kinds": [ { "Prefix": "dotnet-sdk", "Title": ".NET SDK", "Description": "Builds .NET apps." } ]
 }
 ```
 
@@ -146,8 +160,9 @@ Thresholds are constants in `Services/SnapHealth.cs`.
 | Signal | Rule |
 |---|---|
 | Build | Latest non-PR run of each tracked workflow (last 50 runs of the repo): any failure is red, any in progress is blue |
-| Upstream | Only with `Upstream`: `latest/stable` equal to the highest upstream release is green, otherwise amber. Pre-releases are skipped unless `TrackPrereleases` |
-| Promotion | Per track, edge published more than 14 days after stable with a different version is amber. No stable channel at all is amber |
+| Build | A cancelled latest run is amber; failure wins over cancelled, cancelled over in progress |
+| Upstream | Only with `Upstream`: `latest/stable` equal to the highest upstream release is green, otherwise amber. Pre-releases are skipped unless `TrackPrereleases`. With `Streams`: each stream's `{Track}/edge` must equal its buildinfo `ReleaseTag` |
+| Promotion | Per track (per stream with `Streams`), edge published more than 14 days after stable with a different version is amber. No stable channel at all is amber. With `Streams`, a newer edge inside the 14 days is blue ("awaiting promotion") |
 | Freshness | Last publish on any channel: up to 90 days green, up to 180 days amber, older red |
 
 If the upstream releases or the issue count cannot be read, the row gets an amber

@@ -147,4 +147,19 @@ public class SnapServiceTests
         Assert.Equal(Signal.Warn, Assert.Single(h.Signals, s => s.Name == "Issues").Level);
         Assert.Equal(Signal.Ok, Assert.Single(h.Signals, s => s.Name == "Upstream").Level);
     }
+
+    [Fact]
+    public void Content_versions_come_from_repo_dirs_microsoft_index_and_workflows()
+    {
+        var dirs = JsonSerializer.Deserialize<List<RepoContent>>(Fixture.Text("content-snaps-dirs.json"), JsonSerializerOptions.Web)!;
+        var index = JsonSerializer.Deserialize<DotNetReleasesIndex>(Fixture.Text("dotnet-releases-index.json"), Kebab)!.ReleasesIndex;
+        var workflows = JsonSerializer.Deserialize<WorkflowList>(Fixture.Text("content-snaps-workflows.json"), JsonSerializerOptions.Web)!.Workflows;
+
+        var v = SnapService.ContentVersions([.. dirs, new("README.md", "file")], index, workflows);
+
+        Assert.Equal(["11.0", "10.0", "9.0", "8.0", "7.0", "6.0"], v.Select(x => x.Version));
+        Assert.Equal(["11.0", "10.0"], v.Where(x => x.Supported).Select(x => x.Version)); // 8.0 and 9.0 went EOL 2026-11-10
+        Assert.Equal(("eol", "2026-11-10", "dotnet-80.yaml"), (v[3].SupportPhase, v[3].EolDate, v[3].Workflow));
+        Assert.True(SnapService.ContentVersions([new("dotnet-sdk-120", "dir")], index, [])[0] is { Supported: true, SupportPhase: null, Workflow: null });
+    }
 }

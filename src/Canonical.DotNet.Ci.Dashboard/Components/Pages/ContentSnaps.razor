@@ -31,16 +31,20 @@
                 {
                     <ErrorNotice Message="@error" />
                 }
-                else if (store is null)
+                else if (view is null)
                 {
                     <p><i class="p-icon--spinner u-animation--spin"></i> Loading…</p>
                 }
                 else
                 {
+                    <p class="u-text--muted">
+                        Versions come from the repo's <a href="https://github.com/@cs.Repository/tree/main/snaps"><code>snaps/</code></a> directory;
+                        support status from Microsoft's <a href="@SnapService.ReleasesIndexUrl">.NET releases index</a>.
+                    </p>
                     <h2 class="p-heading--4">Supported</h2>
-                    @Table(cs.Versions.Where(v => v.Supported), "Supported content snaps")
+                    @Table(view.Versions.Where(v => v.Supported), "Supported content snaps")
                     <h2 class="p-heading--4">Previously provided (EOL)</h2>
-                    @Table(cs.Versions.Where(v => !v.Supported), "End-of-life content snaps")
+                    @Table(view.Versions.Where(v => !v.Supported), "End-of-life content snaps")
                 }
             </div>
         </div>
@@ -49,8 +53,7 @@
 
 @code {
     ContentSnapsOptions? cs;
-    Dictionary<string, SnapStoreView?>? store;
-    Dictionary<string, WorkflowRun> runs = [];
+    ContentView? view;
     string? error;
 
     protected override async Task OnInitializedAsync()
@@ -63,10 +66,7 @@
         }
         try
         {
-            var st = Service.GetContentStoreAsync(cs);
-            var rn = Service.GetLatestRunsAsync(cs.Repository);
-            await Task.WhenAll(st, rn);
-            (store, runs) = (st.Result, rn.Result);
+            view = await Service.GetContentAsync(cs);
         }
         catch (Exception e) when (GitHubClient.IsSourceError(e))
         {
@@ -84,7 +84,8 @@
                         {
                             <th>@k.Title</th>
                         }
-                        <th>Build</th>
+                        <th>Support</th>
+                        <th>Latest run</th>
                     </tr>
                 </thead>
                 <tbody>
@@ -96,7 +97,7 @@
                             {
                                 var name = ContentSnapsOptions.SnapName(k, v);
                                 <td>
-                                    @if (store!.GetValueOrDefault(name) is not { } s)
+                                    @if (view!.Store.GetValueOrDefault(name) is not { } s)
                                     {
                                         <span title="@name is not provided">—</span>
                                     }
@@ -114,9 +115,18 @@
                                 </td>
                             }
                             <td>
-                                @if (runs.TryGetValue($".github/workflows/{v.Workflow}", out var run))
+                                @(v.SupportPhase ?? "not in Microsoft's index")
+                                @if (v.EolDate is not null)
+                                {
+                                    <br /><span class="u-text--muted">EOL @v.EolDate</span>
+                                }
+                            </td>
+                            <td>
+                                @if (v.Workflow is not null && view.Runs.TryGetValue(v.Workflow, out var run))
                                 {
                                     <a href="@run.HtmlUrl"><StatusLabel Status="@run.Status" Conclusion="@run.Conclusion" /></a>
+                                    <br /><a class="u-text--muted" href="https://github.com/@cs.Repository/actions/workflows/@v.Workflow">@v.Workflow</a>
+                                    <span class="u-text--muted">· @Format.Ago(run.CreatedAt)</span>
                                 }
                                 else
                                 {

@@ -34,7 +34,23 @@ public enum Signal { Ok, Info, Warn, Fail }
 
 public record SnapSignal(string Name, Signal Level, string Detail);
 
-public record SnapHealthView(SnapOptions Snap, SnapStoreView Store, IReadOnlyList<SnapSignal> Signals, int? OpenIssues)
+/// <summary>Microsoft's buildinfo file: the upstream release a PowerShell stream should carry.</summary>
+public record BuildInfo(string ReleaseTag, DateTimeOffset ReleaseDate);
+
+/// <summary>A stream's <c>{Track}/stable</c> and <c>{Track}/edge</c>; Upstream is null when buildinfo could not be read (see UpstreamError).</summary>
+public record StreamView(SnapStream Stream, SnapChannel? Stable, SnapChannel? Edge, BuildInfo? Upstream, string? UpstreamError, WorkflowRun? Run)
+{
+    public IEnumerable<SnapChannel> Channels => new[] { Stable, Edge }.OfType<SnapChannel>();
+}
+
+public record SnapHealthView(SnapOptions Snap, SnapStoreView Store, IReadOnlyList<SnapSignal> Signals, int? OpenIssues, IReadOnlyList<StreamView>? Streams = null)
 {
     public Signal Overall => Signals.Max(s => s.Level);
 }
+
+/// <summary>A .NET version with content snaps in the repo. Supported/phase/EOL come from Microsoft's releases index.</summary>
+public record ContentVersion(string Version, bool Supported, string? SupportPhase, string? EolDate, string? Workflow);
+
+/// <summary>Everything the content snaps pages show. Runs: newest run of each version's workflow, any event, as on GitHub.</summary>
+public record ContentView(
+    IReadOnlyList<ContentVersion> Versions, IReadOnlyDictionary<string, SnapStoreView?> Store, IReadOnlyDictionary<string, WorkflowRun> Runs);
