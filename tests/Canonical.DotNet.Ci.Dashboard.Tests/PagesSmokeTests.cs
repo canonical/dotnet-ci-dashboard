@@ -28,7 +28,7 @@ public class DashboardFactory : WebApplicationFactory<Program>
         });
     }
 
-    static HttpResponseMessage FromFixtures(HttpRequestMessage request)
+    public static HttpResponseMessage FromFixtures(HttpRequestMessage request)
     {
         var path = request.RequestUri!.AbsolutePath;
         var jobs = Regex.Match(path, @"/actions/runs/(\d+)/jobs$");
@@ -39,7 +39,11 @@ public class DashboardFactory : WebApplicationFactory<Program>
             : jobs.Success ? $"packages-jobs-{jobs.Groups[1].Value}.json"
             : path.EndsWith("/runs/47249919690/artifacts") ? "packages-artifacts.json"
             : path.EndsWith("/artifacts") ? "vmr-artifacts.json"
+            : path == "/v2/snaps/info/powershell" ? "snap-powershell.json"
+            : path == "/v2/snaps/info/dotnet-sdk-70" ? null // does not exist in the store
             : path.StartsWith("/v2/snaps/info/") ? "snap-netcoredbg.json"
+            : path.EndsWith("/actions/runs") ? "snap-repo-runs.json"
+            : Regex.IsMatch(path, "^/repos/[^/]+/[^/]+$") ? "repo.json"
             : path.EndsWith("/releases") ? "netcoredbg-releases.json"
             : path.EndsWith("/commits") ? "netcoredbg-commits.json"
             : null;
@@ -69,6 +73,8 @@ public class PagesSmokeTests : IClassFixture<DashboardFactory>
     [InlineData("/pipelines/vmr/history")]
     [InlineData("/pipelines/packages/history")]
     [InlineData("/snaps/netcoredbg")]
+    [InlineData("/snaps/powershell")]
+    [InlineData("/snaps/content")]
     public async Task Pages_render_with_vanilla_and_status_labels(string url)
     {
         var r = await factory.CreateClient().GetAsync(url);
@@ -109,6 +115,55 @@ public class PagesSmokeTests : IClassFixture<DashboardFactory>
         Assert.Contains("Up to date", html);
     }
 
+    [Fact]
+    public async Task Snaps_overview_shows_signal_chips_and_content_row()
+    {
+        var r = await factory.CreateClient().GetAsync("/snaps");
+        var html = await r.Content.ReadAsStringAsync();
+
+        Assert.Equal(HttpStatusCode.OK, r.StatusCode);
+        Assert.Contains("p-chip", html);
+        Assert.Contains("<strong>Content snaps</strong>", html);
+        Assert.Contains("lts/stable</code> 7.4.22", html);
+        Assert.Contains("href=\"snaps\" aria-current=\"page\"", html);
+        Assert.DoesNotContain("p-notification--negative", html);
+    }
+
+    [Fact]
+    public async Task Content_page_lists_supported_and_eol_with_missing_snaps_as_dash()
+    {
+        var html = await factory.CreateClient().GetStringAsync("/snaps/content");
+        Assert.Contains("Previously provided", html);
+        Assert.Contains("dotnet-sdk-80", html);
+        Assert.Contains("<span title=\"dotnet-sdk-70 is not provided\">—</span>", html);
+    }
+
+    [Fact]
+    public async Task Snap_page_lists_all_channels_and_hides_upstream_cards_without_upstream()
+    {
+        var client = factory.CreateClient();
+        var ps = await client.GetStringAsync("/snaps/powershell");
+        Assert.Contains("lts/stable", ps);
+        Assert.Contains("PowerShell for every system!", ps);
+        Assert.DoesNotContain("Upstream commits", ps); // semver edge, no sha to compare
+
+        var r = await client.GetAsync("/snaps/dotnet");
+        var dotnet = await r.Content.ReadAsStringAsync();
+        Assert.Equal(HttpStatusCode.OK, r.StatusCode);
+        Assert.Contains("Channels", dotnet);
+        Assert.DoesNotContain("Upstream releases", dotnet);
+        Assert.DoesNotContain("Upstream <a", dotnet);
+        Assert.DoesNotContain("p-notification--negative", dotnet);
+    }
+
+    [Fact]
+    public async Task Sidebar_links_all_snaps_and_content_snaps()
+    {
+        var html = await factory.CreateClient().GetStringAsync("/");
+        Assert.Contains("href=\"snaps\"", html);
+        Assert.Contains("href=\"snaps/content\"", html);
+    }
+
     [Theory]
     [InlineData("/pipelines/nope")]
     [InlineData("/pipelines/nope/history")]
@@ -143,7 +198,7 @@ public class FailureTests
         } };
         var client = factory.CreateClient();
 
-        foreach (var url in new[] { "/", "/pipelines/packages", "/pipelines/vmr/history", "/snaps/netcoredbg" })
+        foreach (var url in new[] { "/", "/pipelines/packages", "/pipelines/vmr/history", "/snaps/netcoredbg", "/snaps", "/snaps/content" })
         {
             var r = await client.GetAsync(url);
             var html = await r.Content.ReadAsStringAsync();
@@ -151,6 +206,20 @@ public class FailureTests
             Assert.Contains("p-notification--negative", html);
         }
         Assert.Contains("rate limited until", await client.GetStringAsync("/pipelines/packages"));
+    }
+
+    [Fact]
+    public async Task Semver_edge_snap_page_does_not_need_upstream_commits()
+    {
+        using var factory = new DashboardFactory { Respond = r => r.RequestUri!.AbsolutePath.EndsWith("/commits")
+            ? FakeHandler.Json("""{"message":"boom"}""", HttpStatusCode.InternalServerError)
+            : DashboardFactory.FromFixtures(r) };
+
+        var html = await factory.CreateClient().GetStringAsync("/snaps/powershell");
+
+        Assert.Contains("lts/stable", html);
+        Assert.Contains("Upstream releases", html);
+        Assert.DoesNotContain("p-notification--negative", html);
     }
 
     [Fact]
@@ -163,6 +232,21 @@ public class FailureTests
 
         var e = Assert.Throws<OptionsValidationException>(() => factory.CreateClient());
         Assert.Contains("Pipeline 'packages' stage 'Build': invalid JobPattern regex", e.Message);
+    }
+
+    [Fact]
+    public void Snap_named_content_is_rejected_and_no_upstream_is_accepted()
+    {
+        var o = MatrixBuilderTests.Options;
+        var v = new Models.DashboardOptionsValidator();
+
+        Assert.True(v.Validate(null, o).Succeeded, v.Validate(null, o).FailureMessage); // the shipped appsettings.json
+        Assert.True(v.Validate(null, o with { Snaps = [new() { Name = "dotnet", Repository = "canonical/dotnet-snap" }] }).Succeeded);
+        var bad = v.Validate(null, o with { Snaps = [new() { Name = "content", Repository = "r" }] });
+        Assert.True(bad.Failed);
+        Assert.Contains("'content' is reserved", bad.FailureMessage);
+        Assert.True(v.Validate(null, o with { Snaps = [new() { Name = "x", Repository = "r", UpstreamBranch = "main" }] }).Failed);
+        Assert.True(v.Validate(null, o with { ContentSnaps = o.ContentSnaps! with { Versions = [new() { Version = "8.0" }] } }).Failed);
     }
 
     [Fact]

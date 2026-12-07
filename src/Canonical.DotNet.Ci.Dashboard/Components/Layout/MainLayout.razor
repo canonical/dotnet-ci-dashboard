@@ -43,9 +43,14 @@
                             }
                         </ul>
                         <ul class="p-side-navigation__list">
+                            <NavItem Href="snaps" Icon="switcher-dashboard" Label="All snaps" Current="@(Path == "snaps")" />
                             @foreach (var s in Snaps.Snaps)
                             {
                                 <NavItem Href="@($"snaps/{s.Name}")" Icon="share" Label="@s.Title" Current="@Under($"snaps/{s.Name}")" />
+                            }
+                            @if (Snaps.ContentSnaps is not null)
+                            {
+                                <NavItem Href="snaps/content" Icon="share" Label="Content snaps" Current="@(Path == "snaps/content")" />
                             }
                         </ul>
                         <ul class="p-side-navigation__list">

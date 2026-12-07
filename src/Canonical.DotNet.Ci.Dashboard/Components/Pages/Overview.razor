@@ -66,8 +66,8 @@
                         }
                         else
                         {
-                            <p>latest/stable: <strong>@(card.Channels!.Stable?.Version ?? "—")</strong></p>
-                            <p>latest/edge: <strong>@(card.Channels!.Edge?.Version ?? "—")</strong></p>
+                            <p>latest/stable: <strong>@(card.Channels?.Stable?.Version ?? "—")</strong></p>
+                            <p>latest/edge: <strong>@(card.Channels?.Edge?.Version ?? "—")</strong></p>
                         }
                         <p>
                             <a class="p-button" href="snaps/@s.Name">Releases</a>
@@ -97,7 +97,7 @@
         }));
         var snaps = Task.WhenAll(Snaps.Snaps.Select(async s =>
         {
-            try { return (s.Name, Card: new SnapCard(await Snaps.GetChannelsAsync(s), null)); }
+            try { return (s.Name, Card: new SnapCard((await Snaps.GetStoreAsync(s.Name))?.Latest, null)); }
             catch (Exception e) when (GitHubClient.IsSourceError(e)) { return (s.Name, Card: new SnapCard(null, e.Message)); }
         }));
         pipelineCards = (await pipelines).ToDictionary(x => x.Slug, x => x.Card);

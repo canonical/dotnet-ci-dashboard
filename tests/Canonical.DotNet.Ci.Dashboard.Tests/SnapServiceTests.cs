@@ -1,5 +1,8 @@
 using System.Text.Json;
+using Canonical.DotNet.Ci.Dashboard.Models;
 using Canonical.DotNet.Ci.Dashboard.Services;
+using System.Net;
+using Microsoft.Extensions.Caching.Memory;
 
 namespace Canonical.DotNet.Ci.Dashboard.Tests;
 
@@ -46,4 +49,102 @@ public class SnapServiceTests
     [InlineData("9744e1f051866215611b8440c638042aa2aa2f72", "97", false)] // too short to be a sha
     public void Commit_matches_edge_sha_prefix(string sha, string edge, bool expected) =>
         Assert.Equal(expected, SnapService.IsPublishedCommit(sha, edge));
+
+    [Theory]
+    [InlineData("9744e1f", "9744e1f")]
+    [InlineData("git.fa072e0", "fa072e0")]
+    [InlineData("0.1.2+git.4a99071", "4a99071")]
+    [InlineData("7.7.0", null)]
+    [InlineData(null, null)]
+    public void Edge_sha_is_read_from_bare_and_git_versions(string? version, string? expected) =>
+        Assert.Equal(expected, SnapService.EdgeSha(version));
+
+    [Fact]
+    public void Commit_matches_git_prefixed_edge_version() =>
+        Assert.True(SnapService.IsPublishedCommit("fa072e0d1b2c3d4e5f60718293a4b5c6d7e8f901", "git.fa072e0"));
+
+    [Fact]
+    public void All_channels_are_ordered_latest_first_with_architectures()
+    {
+        var info = JsonSerializer.Deserialize<StoreInfo>(Fixture.Text("snap-powershell.json"), Kebab)!;
+
+        var ch = SnapService.AllChannels(info);
+
+        Assert.Equal(["latest/stable", "latest/edge", "lts/stable", "lts/edge"], ch.Select(c => c.Name));
+        Assert.All(ch, c => Assert.Equal(["amd64", "arm64", "ppc64el", "s390x"], c.Architectures));
+        Assert.Equal(("7.7.0", "7.4.22"), (ch[0].Version, ch[2].Version)); // amd64 preferred over the 7.6.9 ppc64el/s390x stable
+        Assert.Equal(("PowerShell for every system!", "MIT", "Canonical"), (info.Snap!.Summary, info.Snap.License, info.Snap.Publisher!.DisplayName));
+    }
+
+    [Fact]
+    public async Task Latest_runs_keep_one_non_pr_run_per_path_without_dynamic()
+    {
+        var handler = new FakeHandler(_ => FakeHandler.Json(Fixture.Text("snap-repo-runs.json")));
+        var cache = new MemoryCache(new MemoryCacheOptions());
+        var gh = new GitHubClient(new HttpClient(handler) { BaseAddress = new Uri("https://api.github.com/") }, cache);
+        var svc = new SnapService(new HttpClient(), gh, cache, Microsoft.Extensions.Options.Options.Create(new DashboardOptions()));
+
+        var runs = await svc.GetLatestRunsAsync("canonical/dotnet-content-snaps");
+
+        Assert.Equal("/repos/canonical/dotnet-content-snaps/actions/runs?per_page=50&exclude_pull_requests=true", Assert.Single(handler.Requests));
+        Assert.DoesNotContain(runs.Keys, k => k.StartsWith("dynamic/"));
+        Assert.All(runs, kv => Assert.Equal(kv.Key, kv.Value.Path));
+        Assert.All(runs.Values, r => Assert.NotEqual("pull_request", r.Event));
+        Assert.Equal(42924440189, runs[".github/workflows/dotnet-110.yaml"].Id); // newest, a push after a failed dispatch
+    }
+
+    static SnapService Service(Func<HttpRequestMessage, HttpResponseMessage> github, Func<HttpRequestMessage, HttpResponseMessage>? store = null)
+    {
+        var cache = new MemoryCache(new MemoryCacheOptions());
+        var gh = new GitHubClient(new HttpClient(new FakeHandler(github)) { BaseAddress = new Uri("https://api.github.com/") }, cache);
+        var st = new HttpClient(new FakeHandler(store ?? (_ => FakeHandler.Json(Fixture.Text("snap-netcoredbg.json"))))) { BaseAddress = new Uri("https://api.snapcraft.io/") };
+        return new SnapService(st, gh, cache, Microsoft.Extensions.Options.Options.Create(new DashboardOptions()));
+    }
+
+    [Fact]
+    public async Task Latest_runs_skip_every_pull_request_event()
+    {
+        const string json = """
+            {"total_count":2,"workflow_runs":[
+              {"id":2,"run_number":2,"run_attempt":1,"status":"completed","conclusion":"failure","event":"pull_request_target","head_sha":"b","html_url":"u","path":".github/workflows/ci.yaml","created_at":"2026-12-02T00:00:00Z","updated_at":"2026-12-02T00:00:00Z"},
+              {"id":1,"run_number":1,"run_attempt":1,"status":"completed","conclusion":"success","event":"push","head_sha":"a","html_url":"u","path":".github/workflows/ci.yaml","created_at":"2026-12-01T00:00:00Z","updated_at":"2026-12-01T00:00:00Z"}]}
+            """;
+
+        var runs = await Service(_ => FakeHandler.Json(json)).GetLatestRunsAsync("o/r");
+
+        Assert.Equal(1, runs[".github/workflows/ci.yaml"].Id);
+    }
+
+    static readonly SnapOptions Netcoredbg = new() { Name = "netcoredbg", Repository = "canonical/netcoredbg-snap", Upstream = "Samsung/netcoredbg" };
+
+    static Func<HttpRequestMessage, HttpResponseMessage> GitHub(bool releasesOk, bool issuesOk) => r =>
+    {
+        var path = r.RequestUri!.AbsolutePath;
+        var fail = FakeHandler.Json("""{"message":"boom"}""", HttpStatusCode.InternalServerError);
+        return path.EndsWith("/actions/runs") ? FakeHandler.Json(Fixture.Text("snap-repo-runs.json"))
+            : path.EndsWith("/releases") ? (releasesOk ? FakeHandler.Json(Fixture.Text("netcoredbg-releases.json")) : fail)
+            : issuesOk ? FakeHandler.Json(Fixture.Text("repo.json")) : fail;
+    };
+
+    [Fact]
+    public async Task Health_turns_failing_releases_into_a_warn_signal()
+    {
+        var h = await Service(GitHub(releasesOk: false, issuesOk: true)).GetHealthAsync(Netcoredbg);
+
+        var upstream = Assert.Single(h.Signals, s => s.Name == "Upstream");
+        Assert.Equal(Signal.Warn, upstream.Level);
+        Assert.StartsWith("Upstream unavailable", upstream.Detail);
+        Assert.Equal(2, h.OpenIssues);
+        Assert.Contains(h.Signals, s => s.Name == "Build");
+    }
+
+    [Fact]
+    public async Task Health_turns_failing_issue_count_into_a_warn_signal()
+    {
+        var h = await Service(GitHub(releasesOk: true, issuesOk: false)).GetHealthAsync(Netcoredbg);
+
+        Assert.Null(h.OpenIssues);
+        Assert.Equal(Signal.Warn, Assert.Single(h.Signals, s => s.Name == "Issues").Level);
+        Assert.Equal(Signal.Ok, Assert.Single(h.Signals, s => s.Name == "Upstream").Level);
+    }
 }

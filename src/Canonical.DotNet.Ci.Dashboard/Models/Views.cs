@@ -21,3 +21,20 @@ public record HistoryView(
 
 public record SnapChannels(SnapRevision? Stable, SnapRevision? Edge);
 public record SnapRevision(string Version, int Revision, DateTimeOffset CreatedAt, string Architecture);
+
+public record SnapChannel(string Track, string Risk, string Version, int Revision, DateTimeOffset CreatedAt, IReadOnlyList<string> Architectures)
+{
+    public string Name => $"{Track}/{Risk}";
+}
+
+public record SnapStoreView(string? Summary, string? License, string? Publisher, IReadOnlyList<SnapChannel> Channels, SnapChannels Latest);
+
+/// <summary>Ordered by severity, so the worst signal is the max.</summary>
+public enum Signal { Ok, Info, Warn, Fail }
+
+public record SnapSignal(string Name, Signal Level, string Detail);
+
+public record SnapHealthView(SnapOptions Snap, SnapStoreView Store, IReadOnlyList<SnapSignal> Signals, int? OpenIssues)
+{
+    public Signal Overall => Signals.Max(s => s.Level);
+}

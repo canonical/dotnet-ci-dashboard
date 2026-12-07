@@ -1,0 +1,16 @@
+@* The only place that emits p-chip classes for health signals. *@
+<span class="p-chip--@Css" title="@Detail"><span class="p-chip__value">@Name</span><span class="u-off-screen">: @Detail</span></span>
+
+@code {
+    [Parameter, EditorRequired] public string Name { get; set; } = "";
+    [Parameter, EditorRequired] public Signal Level { get; set; }
+    [Parameter] public string Detail { get; set; } = "";
+
+    string Css => Level switch
+    {
+        Signal.Ok => "positive",
+        Signal.Info => "information",
+        Signal.Warn => "caution",
+        _ => "negative",
+    };
+}

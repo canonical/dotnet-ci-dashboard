@@ -1,0 +1,131 @@
+@page "/snaps/content"
+@attribute [StreamRendering]
+@inject SnapService Service
+@inject NavigationManager Nav
+
+@if (cs is not null)
+{
+    <PageTitle>Content snaps · .NET CI</PageTitle>
+
+    <div class="p-panel">
+        <div class="p-panel__header is-sticky">
+            <h1 class="p-panel__title">Content snaps</h1>
+            <div class="p-panel__controls">
+                <a class="p-button u-no-margin--bottom" href="https://github.com/@cs.Repository/actions">Builds</a>
+            </div>
+        </div>
+        <div class="p-panel__content">
+            <div class="u-fixed-width">
+                <p>
+                    The content snaps ship the .NET runtime, the ASP.NET Core runtime and the SDK, one snap per .NET version.
+                    They are content interface providers: the <a href="snaps/dotnet"><code>dotnet</code></a> snap installer
+                    connects the ones you ask for. Snap repo <a href="https://github.com/@cs.Repository">@cs.Repository</a>.
+                </p>
+                <ul>
+                    @foreach (var k in cs.Kinds)
+                    {
+                        <li><strong>@k.Title</strong> (<code>@k.Prefix-*</code>): @k.Description</li>
+                    }
+                </ul>
+                @if (error is not null)
+                {
+                    <ErrorNotice Message="@error" />
+                }
+                else if (store is null)
+                {
+                    <p><i class="p-icon--spinner u-animation--spin"></i> Loading…</p>
+                }
+                else
+                {
+                    <h2 class="p-heading--4">Supported</h2>
+                    @Table(cs.Versions.Where(v => v.Supported), "Supported content snaps")
+                    <h2 class="p-heading--4">Previously provided (EOL)</h2>
+                    @Table(cs.Versions.Where(v => !v.Supported), "End-of-life content snaps")
+                }
+            </div>
+        </div>
+    </div>
+}
+
+@code {
+    ContentSnapsOptions? cs;
+    Dictionary<string, SnapStoreView?>? store;
+    Dictionary<string, WorkflowRun> runs = [];
+    string? error;
+
+    protected override async Task OnInitializedAsync()
+    {
+        cs = Service.ContentSnaps;
+        if (cs is null)
+        {
+            Nav.NotFound();
+            return;
+        }
+        try
+        {
+            var st = Service.GetContentStoreAsync(cs);
+            var rn = Service.GetLatestRunsAsync(cs.Repository);
+            await Task.WhenAll(st, rn);
+            (store, runs) = (st.Result, rn.Result);
+        }
+        catch (Exception e) when (GitHubClient.IsSourceError(e))
+        {
+            error = e.Message;
+        }
+    }
+
+    RenderFragment Table(IEnumerable<ContentVersion> versions, string label) =>
+        @<div class="matrix">
+            <table aria-label="@label">
+                <thead>
+                    <tr>
+                        <th>.NET</th>
+                        @foreach (var k in cs!.Kinds)
+                        {
+                            <th>@k.Title</th>
+                        }
+                        <th>Build</th>
+                    </tr>
+                </thead>
+                <tbody>
+                    @foreach (var v in versions)
+                    {
+                        <tr>
+                            <td><strong>@v.Version</strong></td>
+                            @foreach (var k in cs.Kinds)
+                            {
+                                var name = ContentSnapsOptions.SnapName(k, v);
+                                <td>
+                                    @if (store!.GetValueOrDefault(name) is not { } s)
+                                    {
+                                        <span title="@name is not provided">—</span>
+                                    }
+                                    else
+                                    {
+                                        var stable = s.Latest.Stable;
+                                        <a href="https://snapcraft.io/@name"><code>@name</code></a><br />
+                                        <strong>@(stable?.Version ?? "no stable")</strong>
+                                        <span class="u-text--muted">@(stable is null ? "" : Format.Ago(stable.CreatedAt))</span>
+                                        @if (s.Latest.Edge is { } edge && edge.Version != stable?.Version)
+                                        {
+                                            <br /><span>edge @edge.Version</span>
+                                        }
+                                    }
+                                </td>
+                            }
+                            <td>
+                                @if (runs.TryGetValue($".github/workflows/{v.Workflow}", out var run))
+                                {
+                                    <a href="@run.HtmlUrl"><StatusLabel Status="@run.Status" Conclusion="@run.Conclusion" /></a>
+                                }
+                                else
+                                {
+                                    <text>—</text>
+                                }
+                            </td>
+                        </tr>
+                    }
+                </tbody>
+            </table>
+        </div>;
+}

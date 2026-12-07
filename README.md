@@ -2,7 +2,8 @@
 
 Build status of Canonical's .NET CI: the daily .NET packages and VMR pipelines in
 [`canonical/toolchains-ci`](https://github.com/canonical/toolchains-ci), and the
-NetCoreDbg and MSBuild Structured Log Viewer snaps. It looks like
+health of every Canonical .NET snap (NetCoreDbg, MSBuild Structured Log Viewer,
+.NET, PowerShell, Cake and the .NET content snaps). It looks like
 [dotnet-stats](https://github.com/canonical/dotnet-stats).
 
 ## Stack
@@ -25,7 +26,9 @@ NetCoreDbg and MSBuild Structured Log Viewer snaps. It looks like
 | `/pipelines/{slug}?run={id}` | Same, for an older run |
 | `/pipelines/{slug}?run={id}&cell={version}-{codename}` | Side panel with every attempt of that cell |
 | `/pipelines/{slug}/history?runs=N` | Outcome grid and duration chart over the last N runs (default 20, max 50) |
-| `/snaps/{name}` | Upstream releases vs `latest/stable`, upstream commits vs `latest/edge` |
+| `/snaps` | One row per snap: stable/edge/other channels, last publish, upstream, health signals, open issues + PRs, links |
+| `/snaps/content` | The .NET content snaps (runtime, ASP.NET Core runtime, SDK) per .NET version: stable and edge versions and build status; EOL versions listed separately |
+| `/snaps/{name}` | Store summary and license, every channel with its architectures, upstream releases vs `latest/stable`, upstream commits vs `latest/edge` (when edge is versioned with a commit sha) |
 | `/snaps/{name}/history?workflow={id}&run={id}` | Snap repo workflow runs, one run expanded with jobs and steps |
 | `/healthz` | Health check (200 `Healthy`) |
 
@@ -47,6 +50,11 @@ export GitHub__Token=github_pat_...
 # or
 dotnet user-secrets set "GitHub:Token" "github_pat_..." --project src/Canonical.DotNet.Ci.Dashboard
 ```
+
+The `/snaps` page alone makes about three GitHub calls per snap (latest runs, upstream
+releases, repo issue count) plus two for the content snaps repo, cached for 5 minutes
+(issue counts for 24 hours). That fits easily in an authenticated budget, not in the
+anonymous one. When the limit is hit, each row shows its own error notice.
 
 Never commit a token. `appsettings.Development.json` is gitignored if you prefer a
 local file.
@@ -106,8 +114,46 @@ Versions are normalised to their first integer (`release/10.0.1xx`, `v10.0.100`,
 `docker.io/library/ubuntu:24.04` both become `noble`). Jobs that match no stage are
 ignored. A broken regex stops the app at startup with a message naming the stage.
 
-A snap needs `Name` (store name), `Title`, `Repository` (the snap's GitHub repo),
-`Upstream` (owner/repo) and `UpstreamBranch`.
+A snap needs `Name` (store name, not `content`), `Title` and `Repository` (the snap's
+GitHub repo). Optional fields:
+
+- `Upstream` (owner/repo) and `UpstreamBranch`: leave both out for a snap with no
+  upstream project, such as `dotnet`. The upstream cards and signal are then hidden.
+- `Workflows`: workflow file names that count for the Build signal, for repos that hold
+  several snaps (`powershell-stable.yaml`). Empty means every workflow except `dynamic/*`.
+- `TrackPrereleases`: compare stable with upstream pre-releases too (PowerShell Preview).
+
+Edge versions are matched to upstream commits when they are a commit sha: `9744e1f`,
+`git.fa072e0` or `0.1.2+git.4a99071`.
+
+The content snaps are one group, configured as kinds × versions; the snap name is
+`{Prefix}-{Version without dots}`, for example `dotnet-sdk-80`. A name that is not in
+the store (such as `dotnet-sdk-70`) shows "—".
+
+```jsonc
+"ContentSnaps": {
+  "Repository": "canonical/dotnet-content-snaps",
+  "Kinds": [ { "Prefix": "dotnet-sdk", "Title": ".NET SDK", "Description": "Builds .NET apps." } ],
+  "Versions": [ { "Version": "8.0", "Supported": true, "Workflow": "dotnet-80.yaml" } ]  // Supported: false = EOL table
+}
+```
+
+### Snap health signals
+
+Each `/snaps` row shows separate traffic lights; the row status is the worst one.
+Thresholds are constants in `Services/SnapHealth.cs`.
+
+| Signal | Rule |
+|---|---|
+| Build | Latest non-PR run of each tracked workflow (last 50 runs of the repo): any failure is red, any in progress is blue |
+| Upstream | Only with `Upstream`: `latest/stable` equal to the highest upstream release is green, otherwise amber. Pre-releases are skipped unless `TrackPrereleases` |
+| Promotion | Per track, edge published more than 14 days after stable with a different version is amber. No stable channel at all is amber |
+| Freshness | Last publish on any channel: up to 90 days green, up to 180 days amber, older red |
+
+If the upstream releases or the issue count cannot be read, the row gets an amber
+signal saying so instead of an error. "Issues + PRs" is GitHub's `open_issues_count`,
+which includes pull requests. The content snaps row uses Build over the supported
+versions' workflows and Freshness of the stalest supported snap.
 
 ## Deployment notes
 
