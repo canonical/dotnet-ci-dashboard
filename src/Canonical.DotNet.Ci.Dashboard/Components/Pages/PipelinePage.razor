@@ -69,6 +69,8 @@
                         }
                     </p>
 
+                    @if (pipeline.Stages.Count > 0)
+                    {
                     <div class="matrix">
                         <table aria-label="Build matrix">
                             <thead>
@@ -135,6 +137,7 @@
                             </tbody>
                         </table>
                     </div>
+                    }
                 }
             </div>
         </div>

@@ -17,7 +17,7 @@
         </div>
     </header>
 
-    <nav class="l-navigation is-collapsed" aria-label="Dashboards">
+    <nav class="l-navigation is-pinned is-collapsed" aria-label="Dashboards">
         <div class="l-navigation__drawer">
             <div class="p-panel is-dark">
                 <div class="p-panel__header is-sticky">
@@ -32,31 +32,32 @@
                     </div>
                 </div>
                 <div class="p-panel__content">
-                    <div class="p-side-navigation--icons">
+                    <div class="p-side-navigation">
                         <ul class="p-side-navigation__list">
-                            <NavItem Href="./" Icon="switcher-dashboard" Label="Overview" Current="@(Path == "")" />
+                            <NavItem Href="./" Label="Overview" Current="@(Path == "")" />
                         </ul>
+                        <h3 class="p-side-navigation__heading">Pipelines</h3>
                         <ul class="p-side-navigation__list">
                             @foreach (var p in Pipelines.Pipelines)
                             {
-                                <NavItem Href="@($"pipelines/{p.Slug}")" Icon="code" Label="@p.Title" Current="@Under($"pipelines/{p.Slug}")" />
+                                <NavItem Href="@($"pipelines/{p.Slug}")" Label="@p.Title" Current="@Under($"pipelines/{p.Slug}")" />
                             }
                         </ul>
+                        <h3 class="p-side-navigation__heading">Snaps</h3>
                         <ul class="p-side-navigation__list">
-                            <NavItem Href="snaps" Icon="switcher-dashboard" Label="All snaps" Current="@(Path == "snaps")" />
+                            <NavItem Href="snaps" Label="All snaps" Current="@(Path == "snaps")" />
                             @foreach (var s in Snaps.Snaps)
                             {
-                                <NavItem Href="@($"snaps/{s.Name}")" Icon="share" Label="@s.Title" Current="@Under($"snaps/{s.Name}")" />
+                                <NavItem Href="@($"snaps/{s.Name}")" Label="@s.Title" Current="@Under($"snaps/{s.Name}")" />
                             }
                             @if (Snaps.ContentSnaps is not null)
                             {
-                                <NavItem Href="snaps/content" Icon="share" Label="Content snaps" Current="@(Path == "snaps/content")" />
+                                <NavItem Href="snaps/content" Label="Content snaps" Current="@(Path == "snaps/content")" />
                             }
                         </ul>
                         <ul class="p-side-navigation__list">
                             <li class="p-side-navigation__item">
                                 <button type="button" class="p-side-navigation__link js-theme-toggle" aria-pressed="false">
-                                    <i class="p-icon--show p-side-navigation__icon is-light"></i>
                                     <span class="p-side-navigation__label">Toggle dark mode</span>
                                 </button>
                             </li>

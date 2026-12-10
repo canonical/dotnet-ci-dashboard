@@ -22,6 +22,8 @@ public class PipelineService(GitHubClient gh, UbuntuReleases ubuntu, IOptions<Da
               ?? await gh.GetAsync<WorkflowRun>($"repos/{p.Repository}/actions/runs/{runId}", GitHubClient.Short);
         // A run id from another workflow in the same repo is not this pipeline's run.
         if (run is null || run.Path?.EndsWith("/" + p.Workflow) == false) return null;
+        // Run-only pipeline: no matrix, so jobs and artifacts would be unused requests.
+        if (p.Stages.Count == 0) return MatrixBuilder.Build(p, run, [], [], ubuntu, recent, log);
 
         var (ttl, tag) = CachePolicy(run);
         var jobs = gh.GetAllPagesAsync<JobList, WorkflowJob>($"repos/{p.Repository}/actions/runs/{run.Id}/jobs?filter=all&per_page=100", ttl, tag);
@@ -36,6 +38,7 @@ public class PipelineService(GitHubClient gh, UbuntuReleases ubuntu, IOptions<Da
             $"repos/{p.Repository}/actions/workflows/{p.Workflow}/runs?per_page={n}&status=completed", GitHubClient.Short)).WorkflowRuns;
         var latest = (await GetRecentRunsAsync(p)).FirstOrDefault();
         List<WorkflowRun> runs = latest is { Status: not "completed" } ? [latest, .. completed.Take(n - 1)] : completed;
+        if (p.Stages.Count == 0) return MatrixBuilder.Summarise(p, runs.Select(r => (r, (IReadOnlyList<WorkflowJob>)[])).ToList(), ubuntu);
 
         var results = new (WorkflowRun, IReadOnlyList<WorkflowJob>)[runs.Count];
         await Parallel.ForEachAsync(Enumerable.Range(0, runs.Count), new ParallelOptions { MaxDegreeOfParallelism = 4 }, async (i, _) =>

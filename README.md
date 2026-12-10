@@ -1,8 +1,10 @@
 # .NET CI Dashboard
 
 Build status of Canonical's .NET CI: the daily .NET packages and VMR pipelines in
-[`canonical/toolchains-ci`](https://github.com/canonical/toolchains-ci), and the
-health of every Canonical .NET snap (NetCoreDbg, MSBuild Structured Log Viewer,
+[`canonical/toolchains-ci`](https://github.com/canonical/toolchains-ci), the
+.NET release metadata generation in
+[`canonical/dotnet-release-file-generator`](https://github.com/canonical/dotnet-release-file-generator),
+and the health of every Canonical .NET snap (NetCoreDbg, MSBuild Structured Log Viewer,
 .NET, PowerShell, Cake and the .NET content snaps). It looks like
 [dotnet-stats](https://github.com/canonical/dotnet-stats).
 
@@ -21,11 +23,11 @@ health of every Canonical .NET snap (NetCoreDbg, MSBuild Structured Log Viewer,
 
 | URL | What it shows |
 |---|---|
-| `/` | One card per pipeline (latest run and passed/failed/blocked cells) and per snap (stable/edge versions) |
-| `/pipelines/{slug}` | Latest run: version × Ubuntu release matrix, per-stage status, logs, artifacts with sizes |
+| `/` | One card per pipeline (latest run and, for matrix pipelines, passed/failed/blocked cells) and per snap (stable/edge versions) |
+| `/pipelines/{slug}` | Latest run: version × Ubuntu release matrix, per-stage status, logs, artifacts with sizes (run summary and recent runs only for run-only pipelines) |
 | `/pipelines/{slug}?run={id}` | Same, for an older run |
 | `/pipelines/{slug}?run={id}&cell={version}-{codename}` | Side panel with every attempt of that cell |
-| `/pipelines/{slug}/history?runs=N` | Outcome grid and duration chart over the last N runs (default 20, max 50) |
+| `/pipelines/{slug}/history?runs=N` | Outcome grid and duration chart over the last N runs (default 20, max 50); a table of runs for run-only pipelines |
 | `/snaps` | One row per snap: stable/edge/other channels, last publish, upstream, health signals, open issues + PRs, links |
 | `/snaps/content` | The .NET content snaps (runtime, ASP.NET Core runtime, SDK) per .NET version: stable and edge versions and build status; EOL versions listed separately |
 | `/snaps/{name}` | Store summary and license, every channel with its architectures, upstream releases vs `latest/stable`, upstream commits vs `latest/edge` (when edge is versioned with a commit sha) |
@@ -113,6 +115,21 @@ Versions are normalised to their first integer (`release/10.0.1xx`, `v10.0.100`,
 `dotnet10` all become `10`). Releases become codenames (`24.04:noble` and
 `docker.io/library/ubuntu:24.04` both become `noble`). Jobs that match no stage are
 ignored. A broken regex stops the app at startup with a message naming the stage.
+
+A pipeline with `"Stages": []` is run-only, for workflows without a version × release
+matrix such as the release file generator. Its pages show the latest run, recent runs
+and a run-level history table; jobs and artifacts are not fetched.
+
+```jsonc
+{
+  "Slug": "release-file-generator",
+  "Title": "Release file generator",
+  "Description": "Generates and publishes .NET release metadata files.",
+  "Repository": "canonical/dotnet-release-file-generator",
+  "Workflow": "generate-releases-file.yaml",
+  "Stages": []
+}
+```
 
 A snap needs `Name` (store name, not `content`), `Title` and `Repository` (the snap's
 GitHub repo). Optional fields:

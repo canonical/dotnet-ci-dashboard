@@ -35,6 +35,7 @@ public class DashboardFactory : WebApplicationFactory<Program>
         var file =
             path.EndsWith("/workflows/dotnet-packages-daily.yml/runs") ? "packages-runs.json"
             : path.EndsWith("/workflows/dotnet-daily.yml/runs") ? "vmr-runs.json"
+            : path.EndsWith("/workflows/generate-releases-file.yaml/runs") ? "release-file-generator-runs.json"
             : path.EndsWith("/runs/25355560842/jobs") ? "vmr-jobs.json"
             : jobs.Success ? $"packages-jobs-{jobs.Groups[1].Value}.json"
             : path.EndsWith("/runs/47249919690/artifacts") ? "packages-artifacts.json"
@@ -79,6 +80,8 @@ public class PagesSmokeTests : IClassFixture<DashboardFactory>
     [InlineData("/pipelines/vmr")]
     [InlineData("/pipelines/vmr/history")]
     [InlineData("/pipelines/packages/history")]
+    [InlineData("/pipelines/release-file-generator")]
+    [InlineData("/pipelines/release-file-generator/history")]
     [InlineData("/snaps/netcoredbg")]
     [InlineData("/snaps/powershell")]
     [InlineData("/snaps/content")]
@@ -181,11 +184,78 @@ public class PagesSmokeTests : IClassFixture<DashboardFactory>
     }
 
     [Fact]
-    public async Task Sidebar_links_all_snaps_and_content_snaps()
+    public async Task Sidebar_groups_pipelines_and_snaps()
     {
         var html = await factory.CreateClient().GetStringAsync("/");
-        Assert.Contains("href=\"snaps\"", html);
-        Assert.Contains("href=\"snaps/content\"", html);
+        var nav = html[html.IndexOf("aria-label=\"Dashboards\"")..html.IndexOf("</nav>")];
+        int At(string s) { var i = nav.IndexOf(s); Assert.True(i >= 0, s); return i; }
+
+        var overview = At("href=\"./\" aria-current=\"page\"");
+        var pipelines = At(">Pipelines</h3>");
+        var packages = At("href=\"pipelines/packages\"");
+        var vmr = At("href=\"pipelines/vmr\"");
+        var generator = At("href=\"pipelines/release-file-generator\"");
+        var snaps = At(">Snaps</h3>");
+        var allSnaps = At("href=\"snaps\"");
+        var content = At("href=\"snaps/content\"");
+        Assert.True(overview < pipelines && pipelines < packages && packages < vmr && vmr < generator
+            && generator < snaps && snaps < allSnaps && allSnaps < content);
+        Assert.DoesNotContain("p-side-navigation--icons", nav);
+        Assert.DoesNotContain("p-side-navigation__icon", nav);
+
+        var page = await factory.CreateClient().GetStringAsync("/pipelines/release-file-generator/history");
+        Assert.Contains("href=\"pipelines/release-file-generator\" aria-current=\"page\"", page);
+        Assert.Contains("href=\"pipelines/packages\" aria-current=\"false\"", page);
+    }
+
+    [Fact]
+    public async Task Stageless_pipeline_shows_runs_without_matrix_ui()
+    {
+        // Any job or artifact request for this repo fails, so a notice would show if one were made.
+        using var strict = new DashboardFactory { Respond = r =>
+            r.RequestUri!.AbsolutePath.Contains("/dotnet-release-file-generator/") && !r.RequestUri.AbsolutePath.EndsWith("/runs")
+                ? FakeHandler.Json("""{"message":"boom"}""", HttpStatusCode.InternalServerError)
+                : DashboardFactory.FromFixtures(r) };
+        var client = strict.CreateClient();
+
+        var latest = await client.GetStringAsync("/pipelines/release-file-generator");
+        var older = await client.GetStringAsync("/pipelines/release-file-generator?run=26100000001");
+        var history = await client.GetStringAsync("/pipelines/release-file-generator/history");
+
+        Assert.Contains("aria-label=\"Run summary\"", latest);
+        Assert.Contains("#42", latest);
+        Assert.Contains("href=\"pipelines/release-file-generator?run=26100000001\"", latest);
+        Assert.Contains("href=\"pipelines/release-file-generator?run=26100000001\" aria-current=\"true\"", older);
+        Assert.Contains("canonical/dotnet-release-file-generator/actions/runs/26100000001", older);
+        Assert.Contains("href=\"pipelines/release-file-generator?run=26100000002\">#42</a>", history);
+        Assert.Contains("href=\"pipelines/release-file-generator?run=26100000001\">#41</a>", history);
+        Assert.Contains("workflow_dispatch", history);
+        foreach (var html in new[] { latest, older, history })
+        {
+            Assert.Contains("p-status-label", html);
+            Assert.DoesNotContain("p-notification--negative", html);
+            Assert.DoesNotContain("Build matrix", html);
+            Assert.DoesNotContain("Outcome per run", html);
+            Assert.DoesNotContain("duration-chart", html);
+            Assert.DoesNotContain("l-aside", html);
+            Assert.DoesNotContain("Pass rate", html);
+        }
+    }
+
+    [Fact]
+    public async Task Overview_card_for_stageless_pipeline_has_no_matrix_wording()
+    {
+        var html = await factory.CreateClient().GetStringAsync("/");
+        var card = html[html.IndexOf("<h3 class=\"p-card__title\">Release file generator</h3>")..];
+        card = card[..card.IndexOf("</div>")];
+
+        Assert.Contains("Run #42", card);
+        Assert.Contains("href=\"pipelines/release-file-generator\">Latest run</a>", card);
+        Assert.Contains("href=\"pipelines/release-file-generator/history\">History</a>", card);
+        Assert.DoesNotContain("Matrix", card);
+        Assert.DoesNotContain("passed", card);
+        Assert.Contains("href=\"pipelines/packages\">Matrix</a>", html);
+        Assert.Contains("passed /", html);
     }
 
     [Theory]
@@ -222,7 +292,7 @@ public class FailureTests
         } };
         var client = factory.CreateClient();
 
-        foreach (var url in new[] { "/", "/pipelines/packages", "/pipelines/vmr/history", "/snaps/netcoredbg", "/snaps", "/snaps/content" })
+        foreach (var url in new[] { "/", "/pipelines/packages", "/pipelines/vmr/history", "/pipelines/release-file-generator", "/snaps/netcoredbg", "/snaps", "/snaps/content" })
         {
             var r = await client.GetAsync(url);
             var html = await r.Content.ReadAsStringAsync();

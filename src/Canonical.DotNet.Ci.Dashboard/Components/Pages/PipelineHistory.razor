@@ -25,6 +25,32 @@
                 {
                     <p><i class="p-icon--spinner u-animation--spin"></i> Loading the last @count runs…</p>
                 }
+                else if (pipeline.Stages.Count == 0 && history.Runs.Count == 0)
+                {
+                    <p>No runs found for this workflow.</p>
+                }
+                else if (pipeline.Stages.Count == 0)
+                {
+                    <p class="u-text--muted">Last @history.Runs.Count runs, newest first.</p>
+                    <table class="p-table--mobile-card" aria-label="Runs">
+                        <thead>
+                            <tr><th>Run</th><th>Status</th><th>Started</th><th>Duration</th><th>Trigger</th><th>Branch</th></tr>
+                        </thead>
+                        <tbody>
+                            @foreach (var r in history.Runs)
+                            {
+                                <tr>
+                                    <td aria-label="Run"><a href="pipelines/@pipeline.Slug?run=@r.Id">#@r.RunNumber</a></td>
+                                    <td aria-label="Status"><StatusLabel Status="@r.Status" Conclusion="@r.Conclusion" /></td>
+                                    <td aria-label="Started">@Format.Date(r.RunStartedAt)</td>
+                                    <td aria-label="Duration">@Format.Duration(r.Status == "completed" ? r.UpdatedAt - r.RunStartedAt : DateTimeOffset.UtcNow - r.RunStartedAt)</td>
+                                    <td aria-label="Trigger">@r.Event</td>
+                                    <td aria-label="Branch">@r.HeadBranch</td>
+                                </tr>
+                            }
+                        </tbody>
+                    </table>
+                }
                 else
                 {
                     <p class="u-text--muted">Last @history.Runs.Count runs, newest first. Pass rate counts runs where the cell existed.</p>

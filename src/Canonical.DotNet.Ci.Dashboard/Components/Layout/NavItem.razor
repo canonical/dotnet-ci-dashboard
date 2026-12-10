@@ -1,13 +1,11 @@
 <li class="p-side-navigation__item">
     <a class="p-side-navigation__link" href="@Href" aria-current="@(Current ? "page" : "false")">
-        <i class="p-icon--@Icon p-side-navigation__icon is-light"></i>
         <span class="p-side-navigation__label">@Label</span>
     </a>
 </li>
 
 @code {
     [Parameter, EditorRequired] public string Href { get; set; } = "";
-    [Parameter, EditorRequired] public string Icon { get; set; } = "";
     [Parameter, EditorRequired] public string Label { get; set; } = "";
     [Parameter] public bool Current { get; set; }
 }

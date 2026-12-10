@@ -37,14 +37,17 @@
                                 <StatusLabel Status="@run.Status" Conclusion="@run.Conclusion" />
                                 Run #@run.RunNumber · @Format.Ago(run.RunStartedAt ?? run.CreatedAt)
                             </p>
-                            <p>
-                                @outcomes.Count(o => o == "success") passed /
-                                @outcomes.Count(o => o == "failure") failed /
-                                @outcomes.Count(o => o == "blocked") blocked
-                            </p>
+                            @if (p.Stages.Count > 0)
+                            {
+                                <p>
+                                    @outcomes.Count(o => o == "success") passed /
+                                    @outcomes.Count(o => o == "failure") failed /
+                                    @outcomes.Count(o => o == "blocked") blocked
+                                </p>
+                            }
                         }
                         <p>
-                            <a class="p-button" href="pipelines/@p.Slug">Matrix</a>
+                            <a class="p-button" href="pipelines/@p.Slug">@(p.Stages.Count > 0 ? "Matrix" : "Latest run")</a>
                             <a class="p-button--base" href="pipelines/@p.Slug/history">History</a>
                         </p>
                     </div>
