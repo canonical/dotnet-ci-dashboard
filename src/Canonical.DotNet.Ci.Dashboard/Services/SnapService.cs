@@ -171,12 +171,13 @@ public partial class SnapService(HttpClient store, GitHubClient gh, IMemoryCache
         (await gh.GetAsync<RepoInfo>($"repos/{repo}", GitHubClient.Long)).OpenIssuesCount;
 
     /// <summary>Store, runs, releases and issues in parallel; releases or issues failing is a Warn signal, not a row error.</summary>
-    public async Task<SnapHealthView> GetHealthAsync(SnapOptions s)
+    /// <param name="includeIssues">False skips the repo request: no issue count and no Issues signal.</param>
+    public async Task<SnapHealthView> GetHealthAsync(SnapOptions s, bool includeIssues = true)
     {
         var storeTask = GetStoreAsync(s.Name);
         var runsTask = GetLatestRunsAsync(s.Repository);
         var releasesTask = s.Upstream is "" || s.Streams.Count > 0 ? Task.FromResult(new List<Release>()) : GetReleasesAsync(s);
-        var issuesTask = GetOpenIssuesAsync(s.Repository);
+        var issuesTask = includeIssues ? GetOpenIssuesAsync(s.Repository) : null;
 
         var storeView = await storeTask ?? throw new HttpRequestException($"Snap '{s.Name}' is not in the Snap Store.");
         var runs = await runsTask;
@@ -186,7 +187,7 @@ public partial class SnapService(HttpClient store, GitHubClient gh, IMemoryCache
         var extra = new List<SnapSignal>();
         try { releases = await releasesTask; }
         catch (Exception e) when (GitHubClient.IsSourceError(e)) { extra.Add(new("Upstream", Signal.Warn, $"Upstream unavailable: {e.Message}")); }
-        try { issues = await issuesTask; }
+        try { issues = issuesTask is null ? null : await issuesTask; }
         catch (Exception e) when (GitHubClient.IsSourceError(e)) { extra.Add(new("Issues", Signal.Warn, $"Issue count unavailable: {e.Message}")); }
 
         var signals = SnapHealth.Evaluate(s, storeView, [.. runs.Values], releases, DateTimeOffset.UtcNow, streams);

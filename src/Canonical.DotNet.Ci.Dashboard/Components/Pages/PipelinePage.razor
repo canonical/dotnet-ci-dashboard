@@ -2,10 +2,11 @@
 @attribute [StreamRendering]
 @inject PipelineService Service
 @inject NavigationManager Nav
+@inject IOptions<DashboardOptions> Dashboard
 
 @if (pipeline is not null)
 {
-    <PageTitle>@pipeline.Title · .NET CI</PageTitle>
+    <PageTitle>@pipeline.Title · @Dashboard.Value.Toolchain CI</PageTitle>
 
     <div class="p-panel">
         <div class="p-panel__header is-sticky">
@@ -75,7 +76,7 @@
                         <table aria-label="Build matrix">
                             <thead>
                                 <tr>
-                                    <th>.NET</th>
+                                    <th>@Dashboard.Value.Toolchain</th>
                                     @foreach (var rel in view.Releases)
                                     {
                                         <th>@rel</th>
@@ -86,7 +87,7 @@
                                 @foreach (var v in view.Versions)
                                 {
                                     <tr>
-                                        <th scope="row">.NET @v</th>
+                                        <th scope="row">@Dashboard.Value.Toolchain @v</th>
                                         @foreach (var rel in view.Releases)
                                         {
                                             <td>
@@ -149,7 +150,7 @@
             <aside class="l-aside" aria-label="Attempts">
                 <div class="p-panel">
                     <div class="p-panel__header is-sticky">
-                        <h2 class="p-panel__title">.NET @open.Version on @open.Release: attempts</h2>
+                        <h2 class="p-panel__title">@Dashboard.Value.Toolchain @open.Version on @open.Release: attempts</h2>
                         <div class="p-panel__controls">
                             <a class="p-button--base u-no-margin--bottom has-icon" href="@RunHref(view.Run.Id)">
                                 <i class="p-icon--close"></i><span>Close</span>

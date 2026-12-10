@@ -1,11 +1,12 @@
 @page "/snaps/content"
 @attribute [StreamRendering]
 @inject SnapService Service
+@inject IOptions<DashboardOptions> Dashboard
 @inject NavigationManager Nav
 
 @if (cs is not null)
 {
-    <PageTitle>Content snaps · .NET CI</PageTitle>
+    <PageTitle>Content snaps · @Dashboard.Value.Toolchain CI</PageTitle>
 
     <div class="p-panel">
         <div class="p-panel__header is-sticky">
@@ -122,7 +123,7 @@
                                 }
                             </td>
                             <td>
-                                @if (v.Workflow is not null && view.Runs.TryGetValue(v.Workflow, out var run))
+                                @if (v.Workflow is not null && view!.Runs.TryGetValue(v.Workflow, out var run))
                                 {
                                     <a href="@run.HtmlUrl"><StatusLabel Status="@run.Status" Conclusion="@run.Conclusion" /></a>
                                     <br /><a class="u-text--muted" href="https://github.com/@cs.Repository/actions/workflows/@v.Workflow">@v.Workflow</a>

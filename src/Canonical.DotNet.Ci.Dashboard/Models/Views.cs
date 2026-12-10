@@ -46,6 +46,9 @@ public record StreamView(SnapStream Stream, SnapChannel? Stable, SnapChannel? Ed
 public record SnapHealthView(SnapOptions Snap, SnapStoreView Store, IReadOnlyList<SnapSignal> Signals, int? OpenIssues, IReadOnlyList<StreamView>? Streams = null)
 {
     public Signal Overall => Signals.Max(s => s.Level);
+
+    /// <summary>Newest publication on any channel (any stream channel for streamed products).</summary>
+    public DateTimeOffset? LastPublished => (Streams?.SelectMany(x => x.Channels) ?? Store.Channels).Select(c => (DateTimeOffset?)c.CreatedAt).Max();
 }
 
 /// <summary>A .NET version with content snaps in the repo. Supported/phase/EOL come from Microsoft's releases index.</summary>

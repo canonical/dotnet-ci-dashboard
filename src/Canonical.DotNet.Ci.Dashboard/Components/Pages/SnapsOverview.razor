@@ -1,8 +1,9 @@
 @page "/snaps"
 @attribute [StreamRendering]
 @inject SnapService Service
+@inject IOptions<DashboardOptions> Dashboard
 
-<PageTitle>Snaps · .NET CI</PageTitle>
+<PageTitle>Snaps · @Dashboard.Value.Toolchain CI</PageTitle>
 
 <div class="p-panel">
     <div class="p-panel__header is-sticky">
@@ -47,7 +48,7 @@
                                     <td>@foreach (var x in streams) { <div>@x.Stream.Title: @(x.Stable?.Version ?? "—")</div> }</td>
                                     <td>@foreach (var x in streams) { <div>@x.Stream.Title: @(x.Edge?.Version ?? "—")</div> }</td>
                                     <td>—</td>
-                                    <td>@Format.Ago(streams.SelectMany(x => x.Channels).Select(c => (DateTimeOffset?)c.CreatedAt).Max())</td>
+                                    <td>@Format.Ago(v.LastPublished)</td>
                                 }
                                 else
                                 {
@@ -59,7 +60,7 @@
                                             <div><code>@c.Name</code> @c.Version</div>
                                         }
                                     </td>
-                                    <td>@Format.Ago(v.Store.Channels.Count == 0 ? null : v.Store.Channels.Max(c => c.CreatedAt))</td>
+                                    <td>@Format.Ago(v.LastPublished)</td>
                                 }
                                 <td>
                                     @if (s.Upstream is "")

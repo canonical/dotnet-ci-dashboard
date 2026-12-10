@@ -5,6 +5,8 @@ namespace Canonical.DotNet.Ci.Dashboard.Models;
 
 public record DashboardOptions
 {
+    /// <summary>The toolchain this deployment monitors (".NET", "Python"); used in titles and matrix labels.</summary>
+    public string Toolchain { get; set; } = "";
     public List<PipelineOptions> Pipelines { get; set; } = [];
     public List<SnapOptions> Snaps { get; set; } = [];
     public ContentSnapsOptions? ContentSnaps { get; set; }
@@ -21,6 +23,8 @@ public record PipelineOptions
     public string? MainVersion { get; set; }
     public List<StageOptions> Stages { get; set; } = [];
     public List<string> BlockedSteps { get; set; } = [];
+    /// <summary>Collapse captured versions to their first integer ("release/10.0.1xx" → "10"); off keeps "3.12" and "1.23" distinct.</summary>
+    public bool MajorVersionOnly { get; set; }
 }
 
 public record StageOptions
@@ -80,7 +84,12 @@ public class DashboardOptionsValidator : IValidateOptions<DashboardOptions>
     public ValidateOptionsResult Validate(string? name, DashboardOptions o)
     {
         var errors = new List<string>();
+        if (string.IsNullOrWhiteSpace(o.Toolchain)) errors.Add("Dashboard:Toolchain is required (for example \".NET\" or \"Python\").");
         if (o.Pipelines.Count == 0) errors.Add("Dashboard:Pipelines is empty.");
+        foreach (var d in o.Pipelines.GroupBy(p => p.Slug).Where(g => g.Count() > 1))
+            errors.Add($"Dashboard:Pipelines has duplicate Slug '{d.Key}'.");
+        foreach (var d in o.Snaps.GroupBy(s => s.Name).Where(g => g.Count() > 1))
+            errors.Add($"Dashboard:Snaps has duplicate Name '{d.Key}'.");
         foreach (var p in o.Pipelines)
         {
             if (string.IsNullOrWhiteSpace(p.Slug) || string.IsNullOrWhiteSpace(p.Repository) || string.IsNullOrWhiteSpace(p.Workflow))

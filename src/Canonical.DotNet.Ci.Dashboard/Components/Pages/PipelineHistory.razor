@@ -3,10 +3,11 @@
 @using System.Text.Json
 @inject PipelineService Service
 @inject NavigationManager Nav
+@inject IOptions<DashboardOptions> Dashboard
 
 @if (pipeline is not null)
 {
-    <PageTitle>@pipeline.Title history · .NET CI</PageTitle>
+    <PageTitle>@pipeline.Title history · @Dashboard.Value.Toolchain CI</PageTitle>
 
     <div class="p-panel">
         <div class="p-panel__header is-sticky">
@@ -73,7 +74,7 @@
                                     var outcomes = history.Outcome[key];
                                     var present = outcomes.Count(o => o is not null);
                                     <tr>
-                                        <th scope="row">.NET @key.V · @key.R</th>
+                                        <th scope="row">@Dashboard.Value.Toolchain @key.V · @key.R</th>
                                         <td>@(present == 0 ? "—" : $"{100 * outcomes.Count(o => o == "success") / present}%")</td>
                                         @foreach (var o in outcomes)
                                         {
@@ -139,7 +140,7 @@
     // Serialized with the default encoder, which escapes '<' so the JSON cannot close the script tag.
     string ChartJson() => JsonSerializer.Serialize(history!.Keys.Select(k => new
     {
-        name = $".NET {k.V} {k.R}",
+        name = $"{Dashboard.Value.Toolchain} {k.V} {k.R}",
         x = history.Runs.Select(r => r.RunStartedAt ?? r.CreatedAt),
         y = history.Duration[k].Select(d => d is null ? (double?)null : Math.Round(d.Value.TotalMinutes, 1)),
     }));

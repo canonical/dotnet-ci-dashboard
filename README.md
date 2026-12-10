@@ -23,7 +23,7 @@ and the health of every Canonical .NET snap (NetCoreDbg, MSBuild Structured Log 
 
 | URL | What it shows |
 |---|---|
-| `/` | One card per pipeline (latest run and, for matrix pipelines, passed/failed/blocked cells) and per snap (stable/edge versions) |
+| `/` | CI health and release health summaries, an automation table (latest run, age, matrix totals per pipeline) and a published-releases table (health, stable/edge, last publish, signals per snap) |
 | `/pipelines/{slug}` | Latest run: version × Ubuntu release matrix, per-stage status, logs, artifacts with sizes (run summary and recent runs only for run-only pipelines) |
 | `/pipelines/{slug}?run={id}` | Same, for an older run |
 | `/pipelines/{slug}?run={id}&cell={version}-{codename}` | Side panel with every attempt of that cell |
@@ -36,6 +36,24 @@ and the health of every Canonical .NET snap (NetCoreDbg, MSBuild Structured Log 
 
 "Blocked" means the job failed at one of the pipeline's `BlockedSteps` (for example
 `Download source package artifact`): an upstream stage failed, not this one.
+
+### Overview health
+
+The overview's CI health is the worst pipeline signal and its release health the worst
+`Dashboard:Snaps` row (content snaps stay on `/snaps/content` and do not count).
+
+| Pipeline result | Signal |
+|---|---|
+| Latest run or any matrix cell failed | red |
+| Latest run or a cell cancelled or blocked | amber |
+| GitHub could not be read, no runs, or a finished matrix run with no cell matching the `JobPattern`s ("No matching cells") | amber |
+| Run or a cell in progress or skipped | blue |
+| Run and every cell passed | green |
+
+A source outage is amber, never red: it is not a broken build. While rows are still
+loading, and when no snaps are configured, the summary is blue, never green. Run age is
+shown but does not change the signal, because release workflows can run rarely; snap
+Freshness (below) covers staleness. The overview does not fetch issue counts.
 
 The old routes (`/vmr-daily`, `/netcoredbg-snap`, `/msbuild-viewer-snap` and their
 `/history` pages) redirect permanently to the new ones.
@@ -53,7 +71,8 @@ export GitHub__Token=github_pat_...
 dotnet user-secrets set "GitHub:Token" "github_pat_..." --project src/Canonical.DotNet.Ci.Dashboard
 ```
 
-The `/snaps` page alone makes about three GitHub calls per snap (latest runs, upstream
+The overview makes one run-list call per pipeline (plus jobs and artifacts for matrix
+pipelines) and two per snap. The `/snaps` page alone makes about three GitHub calls per snap (latest runs, upstream
 releases, repo issue count) plus two for the content snaps repo, cached for 5 minutes
 (issue counts for 24 hours). That fits easily in an authenticated budget, not in the
 anonymous one. When the limit is hit, each row shows its own error notice.
@@ -89,7 +108,9 @@ with fake HTTP handlers, so they need no network access or token.
 
 Everything is configured in `src/Canonical.DotNet.Ci.Dashboard/appsettings.json`
 under `Dashboard`, and can be overridden with environment variables such as
-`Dashboard__HistoryRuns=30`.
+`Dashboard__HistoryRuns=30`. `Dashboard:Toolchain` (here `.NET`) is required: it names
+the toolchain in page titles, the navigation and matrix labels. Pipeline slugs and snap
+names must be unique; the app refuses to start otherwise.
 
 ```jsonc
 {
@@ -98,6 +119,7 @@ under `Dashboard`, and can be overridden with environment variables such as
   "Repository": "canonical/toolchains-ci",
   "Workflow": "dotnet-packages-daily.yml",    // workflow file name
   "MainVersion": "11",                        // what a "main" branch maps to (optional)
+  "MajorVersionOnly": true,                   // collapse versions to their first integer (default false)
   "Stages": [
     {
       "Name": "Build",
@@ -111,10 +133,18 @@ under `Dashboard`, and can be overridden with environment variables such as
 }
 ```
 
-Versions are normalised to their first integer (`release/10.0.1xx`, `v10.0.100`,
-`dotnet10` all become `10`). Releases become codenames (`24.04:noble` and
+The captured `version` is used as is, except `main`, which becomes `MainVersion`. With
+`MajorVersionOnly` it is reduced to its first integer (`release/10.0.1xx`, `v10.0.100`,
+`dotnet10` all become `10`), which the two .NET matrix pipelines use. Leave it off for
+toolchains whose minor version matters (Python `3.12`, Go `1.23`, Rust `1.85`), or their
+cells merge. Numeric versions sort newest first (`3.12` before `3.9`), then other
+labels (`nightly`) alphabetically. Releases become codenames (`24.04:noble` and
 `docker.io/library/ubuntu:24.04` both become `noble`). Jobs that match no stage are
 ignored. A broken regex stops the app at startup with a message naming the stage.
+
+Every pipeline page uses the newest **non-PR** run of the workflow, on any branch and
+from any other event (push, schedule, manual), as the snap Build signal does. Pull
+request runs never appear, on the overview or in history.
 
 A pipeline with `"Stages": []` is run-only, for workflows without a version × release
 matrix such as the release file generator. Its pages show the latest run, recent runs
@@ -186,6 +216,55 @@ If the upstream releases or the issue count cannot be read, the row gets an ambe
 signal saying so instead of an error. "Issues + PRs" is GitHub's `open_issues_count`,
 which includes pull requests. The content snaps row uses Build over the supported
 versions' workflows and Freshness of the stalest supported snap.
+
+## Reusing for another toolchain
+
+One deployment monitors one toolchain. To run it for Rust, Python, Java or Go, copy the
+app and replace the `Dashboard` section; no code changes are needed. The .NET
+configuration is the reference.
+
+Checklist:
+
+1. Set `Toolchain` (`"Python"`). Titles become "Python CI", matrix rows "Python 3.12".
+2. Add one pipeline per GitHub Actions workflow file. The matrix is fixed to two axes,
+   toolchain version × Ubuntu release; other axes (architecture, OS) are not supported.
+3. Name matrix jobs so one regex per stage captures both axes, for example
+   `test (24.04, 3.12)` with `^test \((?<release>[^,]+), (?<version>[^)]+)\)$`. The
+   release may be `24.04`, `24.04:noble` or `docker.io/library/ubuntu:24.04`; codenames
+   need `distro-info-data` on the host, otherwise they stay numeric and codename-based
+   artifact templates do not match.
+4. Leave `MajorVersionOnly` off unless versions are spelled several ways within one
+   major (as .NET's `release/10.0.1xx` and `dotnet10`).
+5. List setup steps that only fail because an earlier stage failed in `BlockedSteps`.
+6. Add one snap per Snap Store product. Publish new builds to `latest/edge` and promote
+   to `latest/stable`; the health rules (14-day promotion lag, 90/180-day freshness)
+   are the same for every toolchain.
+7. Check the result against your real job names, branches and channels before relying
+   on it.
+
+Examples of the parts that differ:
+
+```jsonc
+// .NET: versions spelled several ways, collapsed to the major
+{ "Toolchain": ".NET", "Pipelines": [ { "Slug": "packages", "MajorVersionOnly": true,
+  "Stages": [ { "Name": "Build", "JobPattern": "^Build \\.NET source package \\((?<release>[^,]+), (?<version>[^)]+)\\)$" } ] } ] }
+// Python: job "test (24.04, 3.12)" -> row "Python 3.12", column "noble"
+{ "Toolchain": "Python", "Pipelines": [ { "Slug": "cpython", "Title": "CPython daily",
+  "Repository": "canonical/toolchains-ci", "Workflow": "python-daily.yml",
+  "Stages": [ { "Name": "Test", "JobPattern": "^test \\((?<release>[^,]+), (?<version>[^)]+)\\)$" } ] } ] }
+// Go: "build (noble, 1.23)" -> "Go 1.23"; Rust: "build (noble, 1.85)" -> "Rust 1.85";
+// a "nightly" or "main" channel stays a row of its own (or set MainVersion).
+{ "Toolchain": "Go", "Pipelines": [ { "Slug": "go", "Repository": "canonical/toolchains-ci", "Workflow": "go-daily.yml",
+  "Stages": [ { "Name": "Build", "JobPattern": "^build \\((?<release>[^,]+), (?<version>[^)]+)\\)$" } ] } ] }
+// Java: "openjdk-21 on 24.04" -> "Java 21"
+{ "Toolchain": "Java", "Pipelines": [ { "Slug": "openjdk", "Repository": "canonical/toolchains-ci", "Workflow": "openjdk-daily.yml",
+  "Stages": [ { "Name": "Build", "JobPattern": "^openjdk-(?<version>\\d+) on (?<release>[\\d.]+)$" } ] } ] }
+```
+
+Not portable: `ContentSnaps` (reads Microsoft's .NET releases index and the
+`dotnet-content-snaps` layout) and snap `Streams` with `BuildInfo` (Microsoft's
+PowerShell buildinfo files). Leave them out for other toolchains. Only GitHub Actions and
+the Snap Store are supported as sources.
 
 ## Deployment notes
 

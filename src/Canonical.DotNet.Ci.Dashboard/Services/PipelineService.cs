@@ -10,8 +10,12 @@ public class PipelineService(GitHubClient gh, UbuntuReleases ubuntu, IOptions<Da
 
     public PipelineOptions? Find(string? slug) => Pipelines.FirstOrDefault(p => p.Slug == slug);
 
-    public async Task<IReadOnlyList<WorkflowRun>> GetRecentRunsAsync(PipelineOptions p) =>
-        (await gh.GetAsync<RunList>($"repos/{p.Repository}/actions/workflows/{p.Workflow}/runs?per_page=10", GitHubClient.Short)).WorkflowRuns;
+    /// <summary>Newest non-PR runs of any branch and event (push, schedule, workflow_dispatch), as the snap Build signal.</summary>
+    public async Task<IReadOnlyList<WorkflowRun>> GetRecentRunsAsync(PipelineOptions p) => NonPr(
+        await gh.GetAsync<RunList>($"repos/{p.Repository}/actions/workflows/{p.Workflow}/runs?per_page=10&exclude_pull_requests=true", GitHubClient.Short));
+
+    // exclude_pull_requests only drops runs linked to a PR; pull_request_target etc. can still come back.
+    static List<WorkflowRun> NonPr(RunList runs) => [.. runs.WorkflowRuns.Where(r => !r.Event.StartsWith("pull_request"))];
 
     /// <summary>The given run (or the latest one) as a matrix; null if the workflow has no such run.</summary>
     public async Task<PipelineRunView?> GetRunAsync(PipelineOptions p, long? runId = null)
@@ -34,8 +38,8 @@ public class PipelineService(GitHubClient gh, UbuntuReleases ubuntu, IOptions<Da
     public async Task<HistoryView> GetHistoryAsync(PipelineOptions p, int n)
     {
         n = Math.Clamp(n, 1, 50);
-        var completed = (await gh.GetAsync<RunList>(
-            $"repos/{p.Repository}/actions/workflows/{p.Workflow}/runs?per_page={n}&status=completed", GitHubClient.Short)).WorkflowRuns;
+        var completed = NonPr(await gh.GetAsync<RunList>(
+            $"repos/{p.Repository}/actions/workflows/{p.Workflow}/runs?per_page={n}&status=completed&exclude_pull_requests=true", GitHubClient.Short));
         var latest = (await GetRecentRunsAsync(p)).FirstOrDefault();
         List<WorkflowRun> runs = latest is { Status: not "completed" } ? [latest, .. completed.Take(n - 1)] : completed;
         if (p.Stages.Count == 0) return MatrixBuilder.Summarise(p, runs.Select(r => (r, (IReadOnlyList<WorkflowJob>)[])).ToList(), ubuntu);

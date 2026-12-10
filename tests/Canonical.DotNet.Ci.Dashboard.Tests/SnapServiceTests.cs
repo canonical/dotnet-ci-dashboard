@@ -149,6 +149,16 @@ public class SnapServiceTests
     }
 
     [Fact]
+    public async Task Health_without_issues_skips_the_repo_request()
+    {
+        var h = await Service(GitHub(releasesOk: true, issuesOk: false)).GetHealthAsync(Netcoredbg, includeIssues: false);
+
+        Assert.Null(h.OpenIssues);
+        Assert.DoesNotContain(h.Signals, s => s.Name == "Issues");
+        Assert.Equal(Signal.Ok, Assert.Single(h.Signals, s => s.Name == "Upstream").Level);
+    }
+
+    [Fact]
     public void Content_versions_come_from_repo_dirs_microsoft_index_and_workflows()
     {
         var dirs = JsonSerializer.Deserialize<List<RepoContent>>(Fixture.Text("content-snaps-dirs.json"), JsonSerializerOptions.Web)!;

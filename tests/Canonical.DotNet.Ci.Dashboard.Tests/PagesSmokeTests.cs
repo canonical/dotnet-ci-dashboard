@@ -1,5 +1,7 @@
+using System.Collections.Concurrent;
 using System.Net;
 using System.Text.RegularExpressions;
+using Canonical.DotNet.Ci.Dashboard.Models;
 using Canonical.DotNet.Ci.Dashboard.Services;
 using Microsoft.AspNetCore.Hosting;
 using Microsoft.AspNetCore.Mvc.Testing;
@@ -15,6 +17,8 @@ public class DashboardFactory : WebApplicationFactory<Program>
 {
     public Func<HttpRequestMessage, HttpResponseMessage> Respond { get; init; } = FromFixtures;
     public Dictionary<string, string?> Settings { get; init; } = [];
+    /// <summary>Changes the bound options before validation, for what config overrides cannot do (removing list items).</summary>
+    public Action<DashboardOptions>? Options { get; init; }
 
     protected override void ConfigureWebHost(IWebHostBuilder builder)
     {
@@ -25,6 +29,7 @@ public class DashboardFactory : WebApplicationFactory<Program>
             s.AddHttpClient<GitHubClient>().ConfigurePrimaryHttpMessageHandler(() => new FakeHandler(r));
             s.AddHttpClient<SnapService>().ConfigurePrimaryHttpMessageHandler(() => new FakeHandler(r));
             s.AddSingleton(Fixture.Ubuntu);
+            if (Options is { } o) s.PostConfigure(o);
         });
     }
 
@@ -243,19 +248,62 @@ public class PagesSmokeTests : IClassFixture<DashboardFactory>
     }
 
     [Fact]
-    public async Task Overview_card_for_stageless_pipeline_has_no_matrix_wording()
+    public async Task Overview_shows_summaries_automation_and_release_tables()
     {
         var html = await factory.CreateClient().GetStringAsync("/");
-        var card = html[html.IndexOf("<h3 class=\"p-card__title\">Release file generator</h3>")..];
-        card = card[..card.IndexOf("</div>")];
+        string Row(string title) { var r = html[html.IndexOf($"<strong>{title}</strong>")..]; return r[..r.IndexOf("</tr>")]; }
 
-        Assert.Contains("Run #42", card);
-        Assert.Contains("href=\"pipelines/release-file-generator\">Latest run</a>", card);
-        Assert.Contains("href=\"pipelines/release-file-generator/history\">History</a>", card);
-        Assert.DoesNotContain("Matrix", card);
-        Assert.DoesNotContain("passed", card);
-        Assert.Contains("href=\"pipelines/packages\">Matrix</a>", html);
-        Assert.Contains("passed /", html);
+        Assert.Contains("<title>.NET CI Dashboard</title>", html);
+        Assert.Contains(">.NET CI overview</h1>", html);
+        Assert.Contains(">CI health</h2>", html);
+        Assert.Contains("3 of 3 pipelines loaded", html);
+        Assert.Contains(">Release health</h2>", html);
+        Assert.Contains("5 of 5 snaps loaded", html);
+        Assert.Contains("aria-label=\"Automation\"", html);
+        Assert.Contains("aria-label=\"Published releases\"", html);
+
+        var generator = Row("Release file generator");
+        Assert.Contains("href=\"https://github.com/canonical/dotnet-release-file-generator/actions/runs/26100000002\"", generator);
+        Assert.Contains("#42</a>", generator);
+        Assert.Contains("Run-only", generator);
+        Assert.Contains("href=\"pipelines/release-file-generator\" aria-label=\"Release file generator: latest run\">Latest run</a>", generator);
+        Assert.Contains("href=\"pipelines/release-file-generator/history\" aria-label=\"Release file generator: history\">History</a>", generator);
+        Assert.DoesNotContain("cells:", generator);
+
+        var packages = Row(".NET packages daily");
+        Assert.Contains("<td>8 cells: 3 passed, 5 failed, 0 blocked</td>", packages);
+        Assert.Contains("href=\"pipelines/packages\" aria-label=\".NET packages daily: matrix\">Matrix</a>", packages);
+        Assert.Contains("<time datetime=", packages);
+        Assert.Contains("16 cells: ", Row(".NET VMR daily"));
+
+        var ps = Row("PowerShell");
+        Assert.Contains("<div>LTS: 7.4.22</div>", ps);
+        Assert.Contains("<div>Preview: 7.7.0-rc.1</div>", ps);
+        Assert.Contains(">Freshness<", ps);
+        Assert.Contains("href=\"snaps/powershell\" aria-label=\"PowerShell: releases\">Releases</a>", ps);
+        Assert.Contains("href=\"https://snapcraft.io/netcoredbg\" aria-label=\"NetCoreDbg in the Snap Store\">Store</a>", Row("NetCoreDbg"));
+        Assert.DoesNotContain("Content snaps</strong>", html[html.IndexOf("aria-label=\"Published releases\"")..]);
+    }
+
+    [Fact]
+    public async Task Overview_asks_for_non_pr_runs_and_no_issue_counts()
+    {
+        var requests = new ConcurrentQueue<string>();
+        using var spy = new DashboardFactory { Respond = r => { requests.Enqueue(r.RequestUri!.PathAndQuery); return DashboardFactory.FromFixtures(r); } };
+        var client = spy.CreateClient();
+
+        await client.GetStringAsync("/");
+        var overview = requests.ToList();
+        await client.GetStringAsync("/pipelines/packages/history");
+
+        var runs = requests.Where(u => Regex.IsMatch(u, "/actions/workflows/[^/]+\\.ya?ml/runs\\?") && !u.Contains("dotnet-content-snaps")).ToList();
+        Assert.Contains(runs, u => u.Contains("status=completed"));
+        Assert.All(runs, u => Assert.Contains("exclude_pull_requests=true", u));
+        Assert.DoesNotContain(overview, u => Regex.IsMatch(u.Split('?')[0], "^/repos/[^/]+/[^/]+$"));
+
+        requests.Clear();
+        await client.GetStringAsync("/snaps"); // the snaps page still shows issue counts
+        Assert.Contains(requests, u => u == "/repos/canonical/netcoredbg-snap");
     }
 
     [Theory]
@@ -331,7 +379,7 @@ public class FailureTests
     public void Snap_named_content_is_rejected_and_no_upstream_is_accepted()
     {
         var o = MatrixBuilderTests.Options;
-        var v = new Models.DashboardOptionsValidator();
+        var v = new DashboardOptionsValidator();
 
         Assert.True(v.Validate(null, o).Succeeded, v.Validate(null, o).FailureMessage); // the shipped appsettings.json
         Assert.True(v.Validate(null, o with { Snaps = [new() { Name = "dotnet", Repository = "canonical/dotnet-snap" }] }).Succeeded);
@@ -344,12 +392,141 @@ public class FailureTests
     }
 
     [Fact]
+    public async Task Pull_request_runs_that_slip_through_are_filtered_out()
+    {
+        // GitHub's exclude_pull_requests misses e.g. pull_request_target: serve one as the newest run.
+        var runs = System.Text.Json.Nodes.JsonNode.Parse(Fixture.Text("release-file-generator-runs.json"))!;
+        var pr = runs["workflow_runs"]![0]!.DeepClone();
+        (pr["id"], pr["run_number"], pr["event"], pr["conclusion"]) = (26100000099, 99, "pull_request_target", "failure");
+        pr["html_url"] = "https://github.com/canonical/dotnet-release-file-generator/actions/runs/26100000099";
+        runs["workflow_runs"]!.AsArray().Insert(0, pr);
+        using var factory = new DashboardFactory { Respond = r => r.RequestUri!.AbsolutePath.EndsWith("/generate-releases-file.yaml/runs")
+            ? FakeHandler.Json(runs.ToJsonString())
+            : DashboardFactory.FromFixtures(r) };
+        var client = factory.CreateClient();
+
+        var root = await client.GetStringAsync("/");
+        var latest = await client.GetStringAsync("/pipelines/release-file-generator");
+        var history = await client.GetStringAsync("/pipelines/release-file-generator/history");
+        var older = await client.GetStringAsync("/pipelines/release-file-generator?run=26100000001");
+
+        var row = root[root.IndexOf("<strong>Release file generator</strong>")..];
+        Assert.Contains("actions/runs/26100000002\"", row[..row.IndexOf("</tr>")]);
+        foreach (var html in new[] { root, latest, history })
+        {
+            Assert.DoesNotContain("26100000099", html);
+            Assert.DoesNotContain("#99", html);
+        }
+        Assert.Contains("#42", latest);
+        Assert.Contains("href=\"pipelines/release-file-generator?run=26100000002\">#42</a>", history);
+        Assert.Contains("href=\"pipelines/release-file-generator?run=26100000001\" aria-current=\"true\"", older);
+    }
+
+    [Fact]
+    public void Missing_toolchain_fails_fast_at_startup()
+    {
+        using var factory = new DashboardFactory { Settings = new() { ["Dashboard:Toolchain"] = " " } };
+
+        var e = Assert.Throws<OptionsValidationException>(() => factory.CreateClient());
+        Assert.Contains("Dashboard:Toolchain is required", e.Message);
+    }
+
+    [Fact]
+    public void Duplicate_slugs_and_snap_names_are_rejected()
+    {
+        var o = MatrixBuilderTests.Options;
+        var v = new DashboardOptionsValidator();
+
+        var pipelines = v.Validate(null, o with { Pipelines = [o.Pipelines[0], o.Pipelines[0] with { Title = "Copy" }] });
+        Assert.Contains("duplicate Slug 'packages'", pipelines.FailureMessage);
+        var snaps = v.Validate(null, o with { Snaps = [o.Snaps[0], o.Snaps[0]] });
+        Assert.Contains("duplicate Name 'netcoredbg'", snaps.FailureMessage);
+        Assert.True(v.Validate(null, o with { Snaps = [] }).Succeeded);
+    }
+
+    [Fact]
+    public async Task Overview_isolates_one_failing_pipeline()
+    {
+        using var factory = new DashboardFactory { Respond = r => r.RequestUri!.AbsolutePath.EndsWith("/dotnet-daily.yml/runs")
+            ? FakeHandler.Json("""{"message":"boom"}""", HttpStatusCode.InternalServerError)
+            : DashboardFactory.FromFixtures(r) };
+
+        var html = await factory.CreateClient().GetStringAsync("/");
+
+        Assert.Single(Regex.Matches(html, "p-notification--negative"));
+        var vmr = html[html.IndexOf("<strong>.NET VMR daily</strong>")..];
+        Assert.Contains("p-notification--negative", vmr[..vmr.IndexOf("</tr>")]);
+        Assert.Contains("8 cells: 3 passed, 5 failed, 0 blocked", html); // packages still loads
+        Assert.Contains("1 unavailable", html);
+        Assert.Contains("5 of 5 snaps loaded", html);
+    }
+
+    [Fact]
+    public async Task Overview_without_snaps_shows_an_empty_release_state()
+    {
+        using var factory = new DashboardFactory { Options = o => o.Snaps.Clear() };
+
+        var html = await factory.CreateClient().GetStringAsync("/");
+
+        Assert.Contains("No releases configured.", html);
+        Assert.DoesNotContain("aria-label=\"Published releases\"", html);
+        var release = html[html.IndexOf("id=\"release-health\"")..];
+        Assert.DoesNotContain("p-chip--positive", release[..release.IndexOf("</section>")]);
+    }
+
+    [Fact]
+    public async Task Overview_flags_a_matrix_with_no_matching_cells()
+    {
+        using var factory = new DashboardFactory { Settings = Enumerable.Range(0, 3).ToDictionary(
+            i => $"Dashboard:Pipelines:0:Stages:{i}:JobPattern", _ => (string?)"^never (?<release>x), (?<version>y)$") };
+
+        var html = await factory.CreateClient().GetStringAsync("/");
+        var packages = html[html.IndexOf("<strong>.NET packages daily</strong>")..];
+
+        Assert.Contains("<td>No matching cells</td>", packages[..packages.IndexOf("</tr>")]);
+    }
+
+    [Fact]
+    public async Task Toolchain_setting_rebrands_generic_titles_and_matrix_labels()
+    {
+        using var factory = new DashboardFactory { Settings = new() { ["Dashboard:Toolchain"] = "Python" } };
+        var client = factory.CreateClient();
+
+        var root = await client.GetStringAsync("/");
+        var matrix = await client.GetStringAsync("/pipelines/packages?run=46793412136&cell=11-resolute");
+        var history = await client.GetStringAsync("/pipelines/packages/history");
+
+        Assert.Contains("<title>Python CI Dashboard</title>", root);
+        Assert.Contains("<span class=\"p-panel__title\">Python CI</span>", root);
+        Assert.Contains("Python CI Dashboard</span>", root);
+        Assert.Contains("<th scope=\"row\">Python 11</th>", matrix);
+        Assert.Contains("Python 11 on resolute: attempts", matrix);
+        Assert.Contains("<th scope=\"row\">Python 11 · resolute</th>", history);
+        Assert.Contains("\"name\":\"Python 11 resolute\"", history);
+        foreach (var html in new[] { root, matrix, history, await client.GetStringAsync("/snaps") })
+            Assert.DoesNotContain(".NET CI", html);
+    }
+
+    [Fact]
+    public async Task Versions_are_preserved_unless_major_version_only()
+    {
+        using var factory = new DashboardFactory { Settings = new() { ["Dashboard:Pipelines:0:MajorVersionOnly"] = "false" } };
+
+        var html = await factory.CreateClient().GetStringAsync("/pipelines/packages");
+
+        // Each stage captures a different spelling, so unnormalised they are separate rows.
+        Assert.Contains("<th scope=\"row\">.NET release/10.0.1xx</th>", html);
+        Assert.Contains("<th scope=\"row\">.NET dotnet10</th>", html);
+        Assert.DoesNotContain("<th scope=\"row\">.NET 10</th>", html);
+    }
+
+    [Fact]
     public void Regex_without_named_groups_is_rejected()
     {
         var o = MatrixBuilderTests.Options with { };
         var bad = o.Pipelines[0] with { Stages = [new() { Name = "X", JobPattern = "^build (.+)$" }] };
 
-        var result = new Models.DashboardOptionsValidator().Validate(null, o with { Pipelines = [bad] });
+        var result = new DashboardOptionsValidator().Validate(null, o with { Pipelines = [bad] });
 
         Assert.True(result.Failed);
         Assert.Contains("named groups 'version' and 'release'", result.FailureMessage);

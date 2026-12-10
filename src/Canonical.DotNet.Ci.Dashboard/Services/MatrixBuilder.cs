@@ -7,17 +7,18 @@ namespace Canonical.DotNet.Ci.Dashboard.Services;
 public static class MatrixBuilder
 {
     public static (string Version, string Release)? ParseJob(
-        StageOptions stage, string jobName, string? mainVersion, UbuntuReleases ubuntu)
+        StageOptions stage, string jobName, string? mainVersion, bool majorVersionOnly, UbuntuReleases ubuntu)
     {
         var m = Regex.Match(jobName, stage.JobPattern);
         if (!m.Success) return null;
-        return (NormaliseVersion(m.Groups["version"].Value, mainVersion), ubuntu.ToCodename(m.Groups["release"].Value));
+        return (NormaliseVersion(m.Groups["version"].Value, mainVersion, majorVersionOnly), ubuntu.ToCodename(m.Groups["release"].Value));
     }
 
-    /// <summary>"main" → mainVersion; "release/10.0.1xx", "v8.0.134", "dotnet10", "10" → first integer.</summary>
-    public static string NormaliseVersion(string raw, string? mainVersion)
+    /// <summary>"main" → mainVersion; otherwise unchanged, or with majorVersionOnly "release/10.0.1xx", "v8.0.134", "dotnet10" → first integer.</summary>
+    public static string NormaliseVersion(string raw, string? mainVersion, bool majorVersionOnly)
     {
         if (raw == "main" && mainVersion is not null) return mainVersion;
+        if (!majorVersionOnly) return raw;
         var m = Regex.Match(raw, @"\d+");
         return m.Success ? m.Value : raw;
     }
@@ -30,7 +31,7 @@ public static class MatrixBuilder
         var matched = new List<(string V, string R, int StageIndex, WorkflowJob Job)>();
         foreach (var job in jobs)
         {
-            var hit = p.Stages.Select((s, i) => (i, key: ParseJob(s, job.Name, p.MainVersion, ubuntu)))
+            var hit = p.Stages.Select((s, i) => (i, key: ParseJob(s, job.Name, p.MainVersion, p.MajorVersionOnly, ubuntu)))
                 .FirstOrDefault(x => x.key is not null);
             if (hit.key is { } k) matched.Add((k.Version, k.Release, hit.i, job));
             else log?.LogDebug("Pipeline {Slug}: job '{Job}' matches no stage", p.Slug, job.Name);
@@ -119,8 +120,10 @@ public static class MatrixBuilder
                 .Select(v => v.Cells.TryGetValue(k, out var c) ? CellDuration(c) : null).ToList()));
     }
 
-    static List<string> SortVersions(IEnumerable<string> versions) => versions.Distinct()
-        .OrderByDescending(v => int.TryParse(v, out var n) ? n : int.MinValue).ThenBy(v => v).ToList();
+    /// <summary>Numeric ("11", "3.12", "1.23.4") newest first, then other channels ("nightly") in ordinal order.</summary>
+    public static List<string> SortVersions(IEnumerable<string> versions) => versions.Distinct()
+        .OrderByDescending(v => int.TryParse(v, out var n) && n >= 0 ? new Version(n, 0) : Version.TryParse(v, out var x) ? x : null)
+        .ThenBy(v => v, StringComparer.Ordinal).ToList();
 
     static List<string> SortReleases(IEnumerable<string> releases, UbuntuReleases ubuntu) => releases.Distinct()
         .OrderByDescending(ubuntu.Rank).ThenBy(r => r).ToList();

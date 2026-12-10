@@ -1,11 +1,12 @@
 @page "/snaps/{Name}/history"
 @attribute [StreamRendering]
 @inject SnapService Service
+@inject IOptions<DashboardOptions> Dashboard
 @inject NavigationManager Nav
 
 @if (snap is not null)
 {
-    <PageTitle>@snap.Title builds · .NET CI</PageTitle>
+    <PageTitle>@snap.Title builds · @Dashboard.Value.Toolchain CI</PageTitle>
 
     <div class="p-panel">
         <div class="p-panel__header is-sticky">

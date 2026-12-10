@@ -2,81 +2,166 @@
 @attribute [StreamRendering]
 @inject PipelineService Pipelines
 @inject SnapService Snaps
+@inject NavigationManager Nav
+@inject IOptions<DashboardOptions> Dashboard
 
-<PageTitle>.NET CI Dashboard</PageTitle>
+<PageTitle>@Toolchain CI Dashboard</PageTitle>
 
 <div class="p-panel">
     <div class="p-panel__header is-sticky">
-        <h1 class="p-panel__title">Overview</h1>
+        <h1 class="p-panel__title">@Toolchain CI overview</h1>
+        <div class="p-panel__controls">
+            <a class="p-button--base u-no-margin--bottom" href="@Nav.Uri">Refresh</a>
+        </div>
     </div>
     <div class="p-panel__content">
+        <div class="u-fixed-width">
+            <p class="u-text--muted">Health of the latest non-PR run of each pipeline and of each snap's Snap Store publication.</p>
+        </div>
+
+        @{
+            var ciLoading = pipelineRows.Count < Pipelines.Pipelines.Count;
+            var ci = OverviewHealth.Aggregate(pipelineRows.Values.Select(r => r.Level), ciLoading);
+            var relLoading = snapRows.Count < Snaps.Snaps.Count;
+            var rel = OverviewHealth.Aggregate(snapRows.Values.Select(r => r.View?.Overall ?? Signal.Warn), relLoading);
+        }
         <div class="row">
-            @foreach (var p in Pipelines.Pipelines)
-            {
-                <div class="col-6 col-medium-3 u-sv3">
-                    <div class="p-card">
-                        <h3 class="p-card__title">@p.Title</h3>
-                        <p class="u-text--muted">@p.Description</p>
-                        @if (!pipelineCards.TryGetValue(p.Slug, out var card))
-                        {
-                            <p><i class="p-icon--spinner u-animation--spin"></i> Loading…</p>
-                        }
-                        else if (card.Error is not null)
-                        {
-                            <ErrorNotice Message="@card.Error" />
-                        }
-                        else if (card.View is null)
-                        {
-                            <p>No runs yet.</p>
-                        }
-                        else
-                        {
-                            var run = card.View.Run;
-                            var outcomes = card.View.Cells.Values.Select(MatrixBuilder.CellOutcome).ToList();
-                            <p>
-                                <StatusLabel Status="@run.Status" Conclusion="@run.Conclusion" />
-                                Run #@run.RunNumber · @Format.Ago(run.RunStartedAt ?? run.CreatedAt)
-                            </p>
-                            @if (p.Stages.Count > 0)
-                            {
-                                <p>
-                                    @outcomes.Count(o => o == "success") passed /
-                                    @outcomes.Count(o => o == "failure") failed /
-                                    @outcomes.Count(o => o == "blocked") blocked
-                                </p>
-                            }
-                        }
-                        <p>
-                            <a class="p-button" href="pipelines/@p.Slug">@(p.Stages.Count > 0 ? "Matrix" : "Latest run")</a>
-                            <a class="p-button--base" href="pipelines/@p.Slug/history">History</a>
+            <div class="col-6 col-medium-3 u-sv3">
+                <section class="p-card" aria-labelledby="ci-health">
+                    <h2 class="p-card__title p-heading--4" id="ci-health">CI health</h2>
+                    <p><SignalChip Name="@(ciLoading ? "Loading" : ci.ToString())" Level="@ci" Detail="@(ciLoading ? "Still loading" : "Worst pipeline signal")" /></p>
+                    <p>@pipelineRows.Count of @Pipelines.Pipelines.Count pipelines loaded</p>
+                    <p class="u-no-margin--bottom">
+                        @pipelineRows.Values.Count(r => r.Level == Signal.Fail) failed ·
+                        @pipelineRows.Values.Count(r => r.Level == Signal.Warn && r.Error is null) warning ·
+                        @pipelineRows.Values.Count(r => r.View?.Run.Status is { } s && s != "completed") in progress ·
+                        @pipelineRows.Values.Count(r => r.Error is not null) unavailable
+                    </p>
+                </section>
+            </div>
+            <div class="col-6 col-medium-3 u-sv3">
+                <section class="p-card" aria-labelledby="release-health">
+                    <h2 class="p-card__title p-heading--4" id="release-health">Release health</h2>
+                    @if (Snaps.Snaps.Count == 0)
+                    {
+                        <p><SignalChip Name="None" Level="@rel" Detail="No releases configured" /></p>
+                        <p class="u-no-margin--bottom">No releases configured.</p>
+                    }
+                    else
+                    {
+                        <p><SignalChip Name="@(relLoading ? "Loading" : rel.ToString())" Level="@rel" Detail="@(relLoading ? "Still loading" : "Worst snap signal")" /></p>
+                        <p>@snapRows.Count of @Snaps.Snaps.Count snaps loaded</p>
+                        <p class="u-no-margin--bottom">
+                            @snapRows.Values.Count(r => r.View?.Overall == Signal.Fail) failing ·
+                            @snapRows.Values.Count(r => (r.View?.Overall ?? Signal.Warn) == Signal.Warn) warning
                         </p>
-                    </div>
-                </div>
+                    }
+                </section>
+            </div>
+        </div>
+
+        <div class="u-fixed-width">
+            <h2 class="p-heading--4">Automation</h2>
+            <div class="matrix">
+                <table aria-label="Automation">
+                    <thead>
+                        <tr><th>Pipeline</th><th>Latest run</th><th>Started</th><th>Matrix</th><th>Actions</th></tr>
+                    </thead>
+                    <tbody>
+                        @foreach (var p in Pipelines.Pipelines)
+                        {
+                            <tr>
+                                <td><strong>@p.Title</strong><br /><span class="u-text--muted">@p.Description</span></td>
+                                @if (!pipelineRows.TryGetValue(p.Slug, out var row))
+                                {
+                                    <td colspan="3"><i class="p-icon--spinner u-animation--spin"></i> Loading…</td>
+                                }
+                                else if (row.Error is not null)
+                                {
+                                    <td colspan="3"><ErrorNotice Message="@row.Error" /></td>
+                                }
+                                else if (row.View is null)
+                                {
+                                    <td colspan="3">No runs yet.</td>
+                                }
+                                else
+                                {
+                                    var run = row.View.Run;
+                                    var started = run.RunStartedAt ?? run.CreatedAt;
+                                    <td>
+                                        <a href="@run.HtmlUrl" aria-label="@($"Run #{run.RunNumber} on GitHub")">#@run.RunNumber</a>
+                                        <StatusLabel Status="@run.Status" Conclusion="@run.Conclusion" />
+                                    </td>
+                                    <td><time datetime="@started.UtcDateTime.ToString("o")" title="@Format.Date(started)">@Format.Ago(started)</time></td>
+                                    <td>@MatrixText(p, row.View)</td>
+                                }
+                                <td>
+                                    <a href="pipelines/@p.Slug" aria-label="@($"{p.Title}: {(p.Stages.Count > 0 ? "matrix" : "latest run")}")">@(p.Stages.Count > 0 ? "Matrix" : "Latest run")</a> ·
+                                    <a href="pipelines/@p.Slug/history" aria-label="@($"{p.Title}: history")">History</a>
+                                </td>
+                            </tr>
+                        }
+                    </tbody>
+                </table>
+            </div>
+
+            <h2 class="p-heading--4">Published releases</h2>
+            @if (Snaps.Snaps.Count == 0)
+            {
+                <p>No releases configured.</p>
             }
-            @foreach (var s in Snaps.Snaps)
+            else
             {
-                <div class="col-6 col-medium-3 u-sv3">
-                    <div class="p-card">
-                        <h3 class="p-card__title">@s.Title</h3>
-                        <p class="u-text--muted">Snap <code>@s.Name</code></p>
-                        @if (!snapCards.TryGetValue(s.Name, out var card))
-                        {
-                            <p><i class="p-icon--spinner u-animation--spin"></i> Loading…</p>
-                        }
-                        else if (card.Error is not null)
-                        {
-                            <ErrorNotice Message="@card.Error" />
-                        }
-                        else
-                        {
-                            <p>latest/stable: <strong>@(card.Channels?.Stable?.Version ?? "—")</strong></p>
-                            <p>latest/edge: <strong>@(card.Channels?.Edge?.Version ?? "—")</strong></p>
-                        }
-                        <p>
-                            <a class="p-button" href="snaps/@s.Name">Releases</a>
-                            <a class="p-button--base" href="snaps/@s.Name/history">Builds</a>
-                        </p>
-                    </div>
+                <div class="matrix">
+                    <table aria-label="Published releases">
+                        <thead>
+                            <tr><th>Product</th><th>Health</th><th>Stable</th><th>Edge</th><th>Last published</th><th>Signals</th><th>Actions</th></tr>
+                        </thead>
+                        <tbody>
+                            @foreach (var s in Snaps.Snaps)
+                            {
+                                <tr>
+                                    <td><strong>@s.Title</strong> <code>@s.Name</code></td>
+                                    @if (!snapRows.TryGetValue(s.Name, out var row))
+                                    {
+                                        <td colspan="5"><i class="p-icon--spinner u-animation--spin"></i> Loading…</td>
+                                    }
+                                    else if (row.Error is not null)
+                                    {
+                                        <td colspan="5"><ErrorNotice Message="@row.Error" /></td>
+                                    }
+                                    else
+                                    {
+                                        var v = row.View!;
+                                        <td><SignalChip Name="@v.Overall.ToString()" Level="@v.Overall" Detail="Worst signal" /></td>
+                                        @if (v.Streams is { } streams)
+                                        {
+                                            <td>@foreach (var x in streams) { <div>@x.Stream.Title: @(x.Stable?.Version ?? "—")</div> }</td>
+                                            <td>@foreach (var x in streams) { <div>@x.Stream.Title: @(x.Edge?.Version ?? "—")</div> }</td>
+                                        }
+                                        else
+                                        {
+                                            <td>@(v.Store.Latest.Stable?.Version ?? "—")</td>
+                                            <td>@(v.Store.Latest.Edge?.Version ?? "—")</td>
+                                        }
+                                        <td>@Format.Ago(v.LastPublished)</td>
+                                        <td>
+                                            @foreach (var sig in v.Signals)
+                                            {
+                                                <SignalChip Name="@sig.Name" Level="@sig.Level" Detail="@sig.Detail" />
+                                            }
+                                        </td>
+                                    }
+                                    <td>
+                                        <a href="snaps/@s.Name" aria-label="@($"{s.Title}: releases")">Releases</a> ·
+                                        <a href="https://snapcraft.io/@s.Name" aria-label="@($"{s.Title} in the Snap Store")">Store</a> ·
+                                        <a href="https://github.com/@s.Repository" aria-label="@($"{s.Title} repository")">Repo</a> ·
+                                        <a href="snaps/@s.Name/history" aria-label="@($"{s.Title}: builds")">Builds</a>
+                                    </td>
+                                </tr>
+                            }
+                        </tbody>
+                    </table>
                 </div>
             }
         </div>
@@ -84,26 +169,39 @@
 </div>
 
 @code {
-    record PipelineCard(PipelineRunView? View, string? Error);
-    record SnapCard(SnapChannels? Channels, string? Error);
+    record PipelineRow(PipelineRunView? View, string? Error, Signal Level);
+    record SnapRow(SnapHealthView? View, string? Error);
 
-    Dictionary<string, PipelineCard> pipelineCards = [];
-    Dictionary<string, SnapCard> snapCards = [];
+    Dictionary<string, PipelineRow> pipelineRows = [];
+    Dictionary<string, SnapRow> snapRows = [];
+
+    string Toolchain => Dashboard.Value.Toolchain;
 
     protected override async Task OnInitializedAsync()
     {
-        // Each card loads independently: one failing source only affects its own card.
+        // Each row loads independently: one failing source only affects its own row.
         var pipelines = Task.WhenAll(Pipelines.Pipelines.Select(async p =>
         {
-            try { return (p.Slug, Card: new PipelineCard(await Pipelines.GetRunAsync(p), null)); }
-            catch (Exception e) when (GitHubClient.IsSourceError(e)) { return (p.Slug, Card: new PipelineCard(null, e.Message)); }
+            try { var v = await Pipelines.GetRunAsync(p); return (p.Slug, Row: new PipelineRow(v, null, OverviewHealth.Pipeline(p, v, null))); }
+            catch (Exception e) when (GitHubClient.IsSourceError(e)) { return (p.Slug, Row: new PipelineRow(null, e.Message, OverviewHealth.Pipeline(p, null, e.Message))); }
         }));
         var snaps = Task.WhenAll(Snaps.Snaps.Select(async s =>
         {
-            try { return (s.Name, Card: new SnapCard((await Snaps.GetStoreAsync(s.Name))?.Latest, null)); }
-            catch (Exception e) when (GitHubClient.IsSourceError(e)) { return (s.Name, Card: new SnapCard(null, e.Message)); }
+            try { return (s.Name, Row: new SnapRow(await Snaps.GetHealthAsync(s, includeIssues: false), null)); }
+            catch (Exception e) when (GitHubClient.IsSourceError(e)) { return (s.Name, Row: new SnapRow(null, e.Message)); }
         }));
-        pipelineCards = (await pipelines).ToDictionary(x => x.Slug, x => x.Card);
-        snapCards = (await snaps).ToDictionary(x => x.Name, x => x.Card);
+        pipelineRows = (await pipelines).ToDictionary(x => x.Slug, x => x.Row);
+        snapRows = (await snaps).ToDictionary(x => x.Name, x => x.Row);
+    }
+
+    static string MatrixText(PipelineOptions p, PipelineRunView view)
+    {
+        if (p.Stages.Count == 0) return "Run-only";
+        if (view.Cells.Count == 0) return "No matching cells";
+        var o = view.Cells.Values.Select(MatrixBuilder.CellOutcome).ToList();
+        var parts = new List<string> { $"{o.Count(x => x == "success")} passed", $"{o.Count(x => x == "failure")} failed", $"{o.Count(x => x == "blocked")} blocked" };
+        foreach (var (key, label) in new[] { ("cancelled", "cancelled"), ("in_progress", "in progress"), ("skipped", "skipped") })
+            if (o.Count(x => x == key) is var n and > 0) parts.Add($"{n} {label}");
+        return $"{o.Count} cells: {string.Join(", ", parts)}";
     }
 }

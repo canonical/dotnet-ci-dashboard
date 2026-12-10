@@ -30,7 +30,7 @@ public class MatrixBuilderTests
     public void Parses_packages_job_names(string stage, string job, string version, string release)
     {
         var s = Packages.Stages.Single(x => x.Name == stage);
-        Assert.Equal((version, release), MatrixBuilder.ParseJob(s, job, Packages.MainVersion, Ubuntu));
+        Assert.Equal((version, release), MatrixBuilder.ParseJob(s, job, Packages.MainVersion, Packages.MajorVersionOnly, Ubuntu));
     }
 
     [Theory]
@@ -41,13 +41,51 @@ public class MatrixBuilderTests
     public void Parses_vmr_job_names(string stage, string job, string version, string release)
     {
         var s = Vmr.Stages.Single(x => x.Name == stage);
-        Assert.Equal((version, release), MatrixBuilder.ParseJob(s, job, Vmr.MainVersion, Ubuntu));
+        Assert.Equal((version, release), MatrixBuilder.ParseJob(s, job, Vmr.MainVersion, Vmr.MajorVersionOnly, Ubuntu));
+    }
+
+    [Theory]
+    [InlineData("3.12", "3.12")]       // Python
+    [InlineData("1.23", "1.23")]       // Go
+    [InlineData("1.85", "1.85")]       // Rust
+    [InlineData("21", "21")]           // Java
+    [InlineData("release/10.0.1xx", "release/10.0.1xx")]
+    [InlineData("main", "4.0")]
+    public void Versions_are_kept_as_captured_by_default(string raw, string expected)
+    {
+        Assert.Equal(expected, MatrixBuilder.NormaliseVersion(raw, "4.0", majorVersionOnly: false));
+        var stage = new StageOptions { Name = "Test", JobPattern = @"^test \((?<release>[^,]+), (?<version>[^)]+)\)$" };
+        Assert.Equal((expected, "noble"), MatrixBuilder.ParseJob(stage, $"test (24.04, {raw})", "4.0", false, Ubuntu));
+    }
+
+    [Theory]
+    [InlineData("release/10.0.1xx", "10")]
+    [InlineData("v8.0.134", "8")]
+    [InlineData("dotnet10", "10")]
+    [InlineData("main", "11")]
+    [InlineData("nightly", "nightly")]
+    public void Major_version_only_takes_the_first_integer(string raw, string expected) =>
+        Assert.Equal(expected, MatrixBuilder.NormaliseVersion(raw, "11", majorVersionOnly: true));
+
+    [Fact]
+    public void Dotted_versions_stay_distinct_and_sort_numerically()
+    {
+        var p = new PipelineOptions { Slug = "py", Stages = [new() { Name = "Test", JobPattern = @"^test \((?<release>[^,]+), (?<version>[^)]+)\)$" }] };
+        var run = Fixture.Load<RunList>("packages-runs.json").WorkflowRuns[0];
+        WorkflowJob J(string v) => new(1, 1, $"test (24.04, {v})", "completed", "success", null, null, "u", null);
+
+        var view = MatrixBuilder.Build(p, run, [J("3.9"), J("3.12"), J("3.11"), J("nightly"), J("dev")], [], Ubuntu, []);
+
+        Assert.Equal(["3.12", "3.11", "3.9", "dev", "nightly"], view.Versions);
+        Assert.Equal(5, view.Cells.Count);
+        Assert.Equal(["11", "10", "9", "8"], MatrixBuilder.SortVersions(["8", "10", "9", "11"]));
+        Assert.Equal(["1.23.1", "1.23", "1.9", "1"], MatrixBuilder.SortVersions(["1.9", "1", "1.23", "1.23.1"]));
     }
 
     [Fact]
     public void Unrelated_job_names_do_not_parse()
     {
-        Assert.Null(MatrixBuilder.ParseJob(Packages.Stages[0], "Summarise results", null, Ubuntu));
+        Assert.Null(MatrixBuilder.ParseJob(Packages.Stages[0], "Summarise results", null, true, Ubuntu));
     }
 
     [Fact]

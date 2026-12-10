@@ -2,12 +2,13 @@
 @inject NavigationManager Nav
 @inject PipelineService Pipelines
 @inject SnapService Snaps
+@inject IOptions<DashboardOptions> Dashboard
 
 <div class="l-application" role="presentation">
     <header class="l-navigation-bar">
         <div class="p-panel is-dark">
             <div class="p-panel__header">
-                <span class="p-panel__title">.NET CI</span>
+                <span class="p-panel__title">@Dashboard.Value.Toolchain CI</span>
                 <div class="p-panel__controls">
                     <button class="p-button--base is-dark js-menu-toggle" aria-label="Toggle navigation">
                         <i class="p-icon--menu is-light"></i>
@@ -22,8 +23,7 @@
             <div class="p-panel is-dark">
                 <div class="p-panel__header is-sticky">
                     <a href="./" class="p-panel__logo">
-                        <img class="p-panel__logo-icon" src="images/dotnet-logo.png" alt="" />
-                        <span class="p-panel__logo-name is-fading-when-collapsed">.NET CI Dashboard</span>
+                        <span class="p-panel__logo-name is-fading-when-collapsed">@Dashboard.Value.Toolchain CI Dashboard</span>
                     </a>
                     <div class="p-panel__controls u-hide--large">
                         <button class="p-button--base is-dark u-no-margin js-menu-toggle" aria-label="Close navigation">
