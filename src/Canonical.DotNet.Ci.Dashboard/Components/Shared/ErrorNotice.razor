@@ -1,0 +1,14 @@
+<div class="p-notification--negative">
+    <div class="p-notification__content">
+        @if (Title is not null)
+        {
+            <h5 class="p-notification__title">@Title</h5>
+        }
+        <p class="p-notification__message">@Message</p>
+    </div>
+</div>
+
+@code {
+    [Parameter, EditorRequired] public string Message { get; set; } = "";
+    [Parameter] public string? Title { get; set; }
+}

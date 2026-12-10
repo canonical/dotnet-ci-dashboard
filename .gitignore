@@ -426,3 +426,7 @@ FodyWeavers.xsd
 *.msix
 *.msm
 *.msp
+
+# Local secrets (GitHub token)
+appsettings.Development.json
+.opencode

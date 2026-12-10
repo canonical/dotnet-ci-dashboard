@@ -1,0 +1,142 @@
+@page "/snaps/content"
+@attribute [StreamRendering]
+@inject SnapService Service
+@inject IOptions<DashboardOptions> Dashboard
+@inject NavigationManager Nav
+
+@if (cs is not null)
+{
+    <PageTitle>Content snaps · @Dashboard.Value.Toolchain CI</PageTitle>
+
+    <div class="p-panel">
+        <div class="p-panel__header is-sticky">
+            <h1 class="p-panel__title">Content snaps</h1>
+            <div class="p-panel__controls">
+                <a class="p-button u-no-margin--bottom" href="https://github.com/@cs.Repository/actions">Builds</a>
+            </div>
+        </div>
+        <div class="p-panel__content">
+            <div class="u-fixed-width">
+                <p>
+                    The content snaps ship the .NET runtime, the ASP.NET Core runtime and the SDK, one snap per .NET version.
+                    They are content interface providers: the <a href="snaps/dotnet"><code>dotnet</code></a> snap installer
+                    connects the ones you ask for. Snap repo <a href="https://github.com/@cs.Repository">@cs.Repository</a>.
+                </p>
+                <ul>
+                    @foreach (var k in cs.Kinds)
+                    {
+                        <li><strong>@k.Title</strong> (<code>@k.Prefix-*</code>): @k.Description</li>
+                    }
+                </ul>
+                @if (error is not null)
+                {
+                    <ErrorNotice Message="@error" />
+                }
+                else if (view is null)
+                {
+                    <p><i class="p-icon--spinner u-animation--spin"></i> Loading…</p>
+                }
+                else
+                {
+                    <p class="u-text--muted">
+                        Versions come from the repo's <a href="https://github.com/@cs.Repository/tree/main/snaps"><code>snaps/</code></a> directory;
+                        support status from Microsoft's <a href="@SnapService.ReleasesIndexUrl">.NET releases index</a>.
+                    </p>
+                    <h2 class="p-heading--4">Supported</h2>
+                    @Table(view.Versions.Where(v => v.Supported), "Supported content snaps")
+                    <h2 class="p-heading--4">Previously provided (EOL)</h2>
+                    @Table(view.Versions.Where(v => !v.Supported), "End-of-life content snaps")
+                }
+            </div>
+        </div>
+    </div>
+}
+
+@code {
+    ContentSnapsOptions? cs;
+    ContentView? view;
+    string? error;
+
+    protected override async Task OnInitializedAsync()
+    {
+        cs = Service.ContentSnaps;
+        if (cs is null)
+        {
+            Nav.NotFound();
+            return;
+        }
+        try
+        {
+            view = await Service.GetContentAsync(cs);
+        }
+        catch (Exception e) when (GitHubClient.IsSourceError(e))
+        {
+            error = e.Message;
+        }
+    }
+
+    RenderFragment Table(IEnumerable<ContentVersion> versions, string label) =>
+        @<div class="matrix">
+            <table aria-label="@label">
+                <thead>
+                    <tr>
+                        <th>.NET</th>
+                        @foreach (var k in cs!.Kinds)
+                        {
+                            <th>@k.Title</th>
+                        }
+                        <th>Support</th>
+                        <th>Latest run</th>
+                    </tr>
+                </thead>
+                <tbody>
+                    @foreach (var v in versions)
+                    {
+                        <tr>
+                            <td><strong>@v.Version</strong></td>
+                            @foreach (var k in cs.Kinds)
+                            {
+                                var name = ContentSnapsOptions.SnapName(k, v);
+                                <td>
+                                    @if (view!.Store.GetValueOrDefault(name) is not { } s)
+                                    {
+                                        <span title="@name is not provided">—</span>
+                                    }
+                                    else
+                                    {
+                                        var stable = s.Latest.Stable;
+                                        <a href="https://snapcraft.io/@name"><code>@name</code></a><br />
+                                        <strong>@(stable?.Version ?? "no stable")</strong>
+                                        <span class="u-text--muted">@(stable is null ? "" : Format.Ago(stable.CreatedAt))</span>
+                                        @if (s.Latest.Edge is { } edge && edge.Version != stable?.Version)
+                                        {
+                                            <br /><span>edge @edge.Version</span>
+                                        }
+                                    }
+                                </td>
+                            }
+                            <td>
+                                @(v.SupportPhase ?? "not in Microsoft's index")
+                                @if (v.EolDate is not null)
+                                {
+                                    <br /><span class="u-text--muted">EOL @v.EolDate</span>
+                                }
+                            </td>
+                            <td>
+                                @if (v.Workflow is not null && view!.Runs.TryGetValue(v.Workflow, out var run))
+                                {
+                                    <a href="@run.HtmlUrl"><StatusLabel Status="@run.Status" Conclusion="@run.Conclusion" /></a>
+                                    <br /><a class="u-text--muted" href="https://github.com/@cs.Repository/actions/workflows/@v.Workflow">@v.Workflow</a>
+                                    <span class="u-text--muted">· @Format.Ago(run.CreatedAt)</span>
+                                }
+                                else
+                                {
+                                    <text>—</text>
+                                }
+                            </td>
+                        </tr>
+                    }
+                </tbody>
+            </table>
+        </div>;
+}

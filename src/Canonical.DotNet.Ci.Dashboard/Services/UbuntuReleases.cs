@@ -1,0 +1,29 @@
+namespace Canonical.DotNet.Ci.Dashboard.Services;
+
+/// <summary>Maps Ubuntu versions to codenames using distro-info-data's ubuntu.csv.</summary>
+public class UbuntuReleases(string path = UbuntuReleases.DefaultPath)
+{
+    public const string DefaultPath = "/usr/share/distro-info/ubuntu.csv";
+
+    // Rows in file order (oldest first): (version without " LTS", series codename).
+    readonly Lazy<List<(string Version, string Codename)>> _rows = new(() =>
+        !File.Exists(path) ? [] :
+        File.ReadLines(path).Skip(1)
+            .Select(l => l.Split(','))
+            .Where(p => p.Length >= 3)
+            .Select(p => (p[0].Replace(" LTS", "").Trim(), p[2].Trim()))
+            .ToList());
+
+    public bool Available => _rows.Value.Count > 0;
+
+    /// <summary>"24.04:noble" → noble, "docker.io/library/ubuntu:22.04" → jammy, unknown numbers stay numeric.</summary>
+    public string ToCodename(string release)
+    {
+        var r = release.Trim();
+        r = r[(r.LastIndexOf(':') + 1)..];
+        return _rows.Value.FirstOrDefault(x => x.Version == r).Codename ?? r.ToLowerInvariant();
+    }
+
+    /// <summary>Position in release history (newer = higher), or -1 if unknown.</summary>
+    public int Rank(string codename) => _rows.Value.FindIndex(x => x.Codename == codename);
+}

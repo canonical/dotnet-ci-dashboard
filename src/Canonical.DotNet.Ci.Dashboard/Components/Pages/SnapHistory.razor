@@ -1,0 +1,134 @@
+@page "/snaps/{Name}/history"
+@attribute [StreamRendering]
+@inject SnapService Service
+@inject IOptions<DashboardOptions> Dashboard
+@inject NavigationManager Nav
+
+@if (snap is not null)
+{
+    <PageTitle>@snap.Title builds · @Dashboard.Value.Toolchain CI</PageTitle>
+
+    <div class="p-panel">
+        <div class="p-panel__header is-sticky">
+            <h1 class="p-panel__title">@snap.Title: builds</h1>
+            <div class="p-panel__controls">
+                <a class="p-button u-no-margin--bottom" href="snaps/@snap.Name">Releases</a>
+            </div>
+        </div>
+        <div class="p-panel__content">
+            <div class="u-fixed-width">
+                @if (error is not null)
+                {
+                    <ErrorNotice Message="@error" />
+                }
+                else if (!loaded)
+                {
+                    <p><i class="p-icon--spinner u-animation--spin"></i> Loading…</p>
+                }
+                else if (workflows.Count == 0)
+                {
+                    <p>No workflows in <code>@snap.Repository</code>.</p>
+                }
+                else
+                {
+                    <nav class="p-tabs" aria-label="Workflows">
+                        <ul class="p-tabs__list">
+                            @foreach (var w in workflows)
+                            {
+                                <li class="p-tabs__item">
+                                    <a class="p-tabs__link" href="snaps/@snap.Name/history?workflow=@w.Id" aria-selected="@(w.Id == workflow?.Id ? "true" : "false")">@w.Name</a>
+                                </li>
+                            }
+                        </ul>
+                    </nav>
+
+                    <table class="p-table--mobile-card" aria-label="Workflow runs">
+                        <thead><tr><th>Run</th><th>Status</th><th>Started</th><th>Duration</th><th>Branch</th></tr></thead>
+                        <tbody>
+                            @foreach (var r in runs)
+                            {
+                                <tr>
+                                    <td aria-label="Run"><a href="snaps/@snap.Name/history?workflow=@workflow!.Id&run=@r.Id">#@r.RunNumber</a></td>
+                                    <td aria-label="Status"><StatusLabel Status="@r.Status" Conclusion="@r.Conclusion" /></td>
+                                    <td aria-label="Started">@Format.Date(r.RunStartedAt) · @Format.Ago(r.RunStartedAt)</td>
+                                    <td aria-label="Duration">@Format.Duration(r.UpdatedAt - r.RunStartedAt)</td>
+                                    <td aria-label="Branch">@r.HeadBranch <a href="@r.HtmlUrl">GitHub</a></td>
+                                </tr>
+                            }
+                        </tbody>
+                    </table>
+
+                    @if (expanded is not null)
+                    {
+                        <h2 class="p-heading--4">Run #@expanded.RunNumber jobs</h2>
+                        @foreach (var j in jobs)
+                        {
+                            <details>
+                                <summary>
+                                    <StatusLabel Status="@j.Status" Conclusion="@j.Conclusion" />
+                                    @j.Name · @Format.Duration(j.CompletedAt - j.StartedAt) · <a href="@j.HtmlUrl">Logs</a>
+                                </summary>
+                                <table aria-label="@($"{j.Name} steps")">
+                                    <thead><tr><th>#</th><th>Step</th><th>Status</th><th>Duration</th></tr></thead>
+                                    <tbody>
+                                        @foreach (var s in j.Steps ?? [])
+                                        {
+                                            <tr>
+                                                <td>@s.Number</td>
+                                                <td>@s.Name</td>
+                                                <td><StatusLabel Status="@s.Status" Conclusion="@s.Conclusion" /></td>
+                                                <td>@Format.Duration(s.CompletedAt - s.StartedAt)</td>
+                                            </tr>
+                                        }
+                                    </tbody>
+                                </table>
+                            </details>
+                        }
+                    }
+                }
+            </div>
+        </div>
+    </div>
+}
+
+@code {
+    [Parameter] public string Name { get; set; } = "";
+    [SupplyParameterFromQuery(Name = "workflow")] public string? WorkflowId { get; set; }
+    [SupplyParameterFromQuery(Name = "run")] public string? RunId { get; set; }
+
+    SnapOptions? snap;
+    List<Workflow> workflows = [];
+    Workflow? workflow;
+    List<WorkflowRun> runs = [];
+    WorkflowRun? expanded;
+    List<WorkflowJob> jobs = [];
+    string? error;
+    bool loaded;
+
+    protected override async Task OnInitializedAsync()
+    {
+        snap = Service.Find(Name);
+        if (snap is null)
+        {
+            Nav.NotFound();
+            return;
+        }
+        try
+        {
+            workflows = await Service.GetWorkflowsAsync(snap);
+            // Only ids of this repo's workflows / listed runs are used, never raw query text.
+            workflow = workflows.FirstOrDefault(w => long.TryParse(WorkflowId, out var id) && w.Id == id) ?? workflows.FirstOrDefault();
+            if (workflow is not null)
+            {
+                runs = await Service.GetRunsAsync(snap, workflow.Id);
+                expanded = runs.FirstOrDefault(r => long.TryParse(RunId, out var id) && r.Id == id);
+                if (expanded is not null) jobs = await Service.GetJobsAsync(snap, expanded.Id);
+            }
+        }
+        catch (Exception e) when (GitHubClient.IsSourceError(e))
+        {
+            error = e.Message;
+        }
+        loaded = true;
+    }
+}

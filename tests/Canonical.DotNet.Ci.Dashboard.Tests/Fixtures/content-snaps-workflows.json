@@ -1,0 +1,65 @@
+{
+ "total_count": 10,
+ "workflows": [
+  {
+   "id": 179313971,
+   "name": "build-dotnet-100",
+   "path": ".github/workflows/dotnet-100.yaml",
+   "state": "active"
+  },
+  {
+   "id": 284347049,
+   "name": "build-dotnet-110",
+   "path": ".github/workflows/dotnet-110.yaml",
+   "state": "active"
+  },
+  {
+   "id": 132483631,
+   "name": "build-dotnet-60",
+   "path": ".github/workflows/dotnet-60.yaml",
+   "state": "active"
+  },
+  {
+   "id": 132483632,
+   "name": "build-dotnet-70",
+   "path": ".github/workflows/dotnet-70.yaml",
+   "state": "active"
+  },
+  {
+   "id": 132483627,
+   "name": "build-dotnet-80",
+   "path": ".github/workflows/dotnet-80.yaml",
+   "state": "active"
+  },
+  {
+   "id": 132483630,
+   "name": "build-dotnet-90",
+   "path": ".github/workflows/dotnet-90.yaml",
+   "state": "active"
+  },
+  {
+   "id": 184807022,
+   "name": "lint-scripts",
+   "path": ".github/workflows/lint-scripts.yaml",
+   "state": "active"
+  },
+  {
+   "id": 140048171,
+   "name": "Build .NET Content Snaps",
+   "path": ".github/workflows/template-build.yaml",
+   "state": "active"
+  },
+  {
+   "id": 140048172,
+   "name": "Publish .NET Content Snaps",
+   "path": ".github/workflows/template-publish.yaml",
+   "state": "active"
+  },
+  {
+   "id": 140048173,
+   "name": "Test .NET Content Snaps",
+   "path": ".github/workflows/template-test.yaml",
+   "state": "active"
+  }
+ ]
+}

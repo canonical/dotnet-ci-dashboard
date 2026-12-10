@@ -1,18 +1,90 @@
 ﻿@inherits LayoutComponentBase
+@inject NavigationManager Nav
+@inject PipelineService Pipelines
+@inject SnapService Snaps
+@inject IOptions<DashboardOptions> Dashboard
 
-<div class="page">
-    <div class="sidebar">
-        <NavMenu />
-    </div>
-
-    <main>
-        <div class="top-row px-4">
-            <a href="https://learn.microsoft.com/aspnet/core/" target="_blank">About</a>
-            <ThemeToggle />
+<div class="l-application" role="presentation">
+    <header class="l-navigation-bar">
+        <div class="p-panel is-dark">
+            <div class="p-panel__header">
+                <span class="p-panel__title">@Dashboard.Value.Toolchain CI</span>
+                <div class="p-panel__controls">
+                    <button class="p-button--base is-dark js-menu-toggle" aria-label="Toggle navigation">
+                        <i class="p-icon--menu is-light"></i>
+                    </button>
+                </div>
+            </div>
         </div>
+    </header>
 
-        <article class="content px-4">
-            @Body
-        </article>
+    <nav class="l-navigation is-pinned is-collapsed" aria-label="Dashboards">
+        <div class="l-navigation__drawer">
+            <div class="p-panel is-dark">
+                <div class="p-panel__header is-sticky">
+                    <a href="./" class="p-panel__logo">
+                        <img class="p-panel__logo-icon" src="images/dotnet-logo.png" alt="" />
+                        <span class="p-panel__logo-name is-fading-when-collapsed">@Dashboard.Value.Toolchain CI Dashboard</span>
+                    </a>
+                    <div class="p-panel__controls u-hide--large">
+                        <button class="p-button--base is-dark u-no-margin js-menu-toggle" aria-label="Close navigation">
+                            <i class="p-icon--close is-light"></i>
+                        </button>
+                    </div>
+                </div>
+                <div class="p-panel__content">
+                    <div class="p-side-navigation">
+                        <ul class="p-side-navigation__list">
+                            <NavItem Href="./" Label="Overview" Current="@(Path == "")" />
+                        </ul>
+                        <h3 class="p-side-navigation__heading">Pipelines</h3>
+                        <ul class="p-side-navigation__list">
+                            @foreach (var p in Pipelines.Pipelines)
+                            {
+                                <NavItem Href="@($"pipelines/{p.Slug}")" Label="@p.Title" Current="@Under($"pipelines/{p.Slug}")" />
+                            }
+                        </ul>
+                        <h3 class="p-side-navigation__heading">Snaps</h3>
+                        <ul class="p-side-navigation__list">
+                            <NavItem Href="snaps" Label="All snaps" Current="@(Path == "snaps")" />
+                            @foreach (var s in Snaps.Snaps)
+                            {
+                                <NavItem Href="@($"snaps/{s.Name}")" Label="@s.Title" Current="@Under($"snaps/{s.Name}")" />
+                            }
+                            @if (Snaps.ContentSnaps is not null)
+                            {
+                                <NavItem Href="snaps/content" Label="Content snaps" Current="@(Path == "snaps/content")" />
+                            }
+                        </ul>
+                        <ul class="p-side-navigation__list">
+                            <li class="p-side-navigation__item">
+                                <button type="button" class="p-side-navigation__link js-theme-toggle" aria-pressed="false">
+                                    <span class="p-side-navigation__label">Toggle dark mode</span>
+                                </button>
+                            </li>
+                        </ul>
+                    </div>
+                </div>
+            </div>
+        </div>
+    </nav>
+
+    <main class="l-main">
+        @Body
+        <aside class="l-status">
+            <div class="u-fixed-width">
+                <p class="u-no-margin--bottom u-text--muted">
+                    Data from GitHub Actions and the Snap Store · cached up to 5 min ·
+                    <a href="https://github.com/canonical/dotnet-ci-dashboard">Source</a>
+                </p>
+            </div>
+        </aside>
     </main>
+
+    <SectionOutlet SectionName="aside" />
 </div>
+
+@code {
+    string Path => Nav.ToBaseRelativePath(Nav.Uri).Split('?', '#')[0].TrimEnd('/');
+    bool Under(string prefix) => Path == prefix || Path.StartsWith(prefix + "/");
+}

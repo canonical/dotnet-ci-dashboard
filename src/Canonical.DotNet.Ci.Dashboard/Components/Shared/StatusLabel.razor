@@ -1,0 +1,42 @@
+@* The only place that emits p-status-label classes. *@
+<span class="@($"p-status-label--{Css}{(Square ? " history-cell" : "")}")" title="@(Square ? Label : null)">
+    @if (Square)
+    {
+        <span class="u-off-screen">@Label</span>
+    }
+    else
+    {
+        @Label
+    }
+</span>
+
+@code {
+    [Parameter] public string? Status { get; set; }
+    [Parameter] public string? Conclusion { get; set; }
+    [Parameter] public bool Blocked { get; set; }
+    /// <summary>Precomputed outcome (see MatrixBuilder.Outcome); overrides Status/Conclusion.</summary>
+    [Parameter] public string? Outcome { get; set; }
+    [Parameter] public string? Text { get; set; }
+    /// <summary>Render a coloured square with visually hidden text (history grid).</summary>
+    [Parameter] public bool Square { get; set; }
+
+    string O => Outcome ?? MatrixBuilder.Outcome(Status, Conclusion, Blocked);
+
+    string Css => O switch
+    {
+        "success" => "positive",
+        "failure" => "negative",
+        "blocked" or "cancelled" => "caution",
+        _ => "information",
+    };
+
+    string Label => Text ?? O switch
+    {
+        "success" => "Passed",
+        "failure" => "Failed",
+        "blocked" => "Blocked",
+        "cancelled" => "Cancelled",
+        "skipped" => "Skipped",
+        _ => Status == "queued" ? "Queued" : "In progress",
+    };
+}

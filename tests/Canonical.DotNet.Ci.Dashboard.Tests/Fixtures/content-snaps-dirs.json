@@ -1,0 +1,66 @@
+[
+ {
+  "name": "aspnetcore-runtime-100",
+  "type": "dir"
+ },
+ {
+  "name": "aspnetcore-runtime-110",
+  "type": "dir"
+ },
+ {
+  "name": "aspnetcore-runtime-60",
+  "type": "dir"
+ },
+ {
+  "name": "aspnetcore-runtime-80",
+  "type": "dir"
+ },
+ {
+  "name": "aspnetcore-runtime-90",
+  "type": "dir"
+ },
+ {
+  "name": "dotnet-runtime-100",
+  "type": "dir"
+ },
+ {
+  "name": "dotnet-runtime-110",
+  "type": "dir"
+ },
+ {
+  "name": "dotnet-runtime-60",
+  "type": "dir"
+ },
+ {
+  "name": "dotnet-runtime-70",
+  "type": "dir"
+ },
+ {
+  "name": "dotnet-runtime-80",
+  "type": "dir"
+ },
+ {
+  "name": "dotnet-runtime-90",
+  "type": "dir"
+ },
+ {
+  "name": "dotnet-sdk-100",
+  "type": "dir"
+ },
+ {
+  "name": "dotnet-sdk-110",
+  "type": "dir"
+ },
+ {
+  "name": "dotnet-sdk-60",
+  "type": "dir"
+ },
+ {
+  "name": "dotnet-sdk-80",
+  "type": "dir"
+ },
+ {
+  "name": "dotnet-sdk-90",
+  "type": "dir"
+ }
+]

@@ -1,0 +1,98 @@
+/* Overrides layered on top of Vanilla Framework 4.55.0 (CDN). */
+
+/* Keep the side-nav logo link white in all link states (from dotnet-stats). */
+.p-panel__logo,
+.p-panel__logo:visited,
+.p-panel__logo:hover,
+.p-panel__logo:active,
+.p-panel__logo:focus {
+  color: #ffffff;
+}
+
+/* Theme toggle is a button styled as a side-nav link. */
+.js-theme-toggle {
+  background: none;
+  border: 0;
+  color: inherit;
+  font: inherit;
+  margin: 0;
+  text-align: left;
+  width: 100%;
+}
+
+/* FocusOnNavigate focuses the h1 for screen readers; no visible ring needed. */
+h1:focus {
+  outline: none;
+}
+
+.p-card {
+  height: 100%;
+}
+
+/* Wide matrices and history grids scroll instead of squashing. */
+.matrix {
+  overflow-x: auto;
+}
+
+.matrix table {
+  min-width: 40rem;
+  table-layout: auto;
+}
+
+/* Vanilla truncates table cells with an ellipsis; matrix cells must wrap. */
+.matrix td,
+.matrix th {
+  overflow: visible;
+  text-overflow: clip;
+  vertical-align: top;
+  white-space: normal;
+}
+
+.stage-line {
+  margin-bottom: 0.25rem;
+}
+
+.stage-line > * + * {
+  margin-left: 0.25rem;
+}
+
+/* History grid: one coloured square per run. */
+.history-grid td,
+.history-grid th {
+  padding: 0.25rem;
+  text-align: center;
+  white-space: nowrap;
+}
+
+.history-grid th:first-child,
+.history-grid td:first-child {
+  min-width: 10rem;
+  text-align: left;
+}
+
+.history-cell {
+  display: inline-block;
+  height: 1.25rem;
+  margin: 0;
+  padding: 0;
+  width: 1.25rem;
+}
+
+.history-cell--empty {
+  background: var(--vf-color-background-neutral-default, #f2f2f2);
+}
+
+.chart {
+  height: 360px;
+  width: 100%;
+}
+
+/* Match agent-provisioner's quiet, compact sidebar section labels. */
+.l-navigation .p-side-navigation__heading {
+  color: var(--vf-color-text-muted);
+  font-size: 0.75rem;
+  letter-spacing: 0.1em;
+  padding-top: 1.5rem;
+  text-transform: uppercase;
+}
+

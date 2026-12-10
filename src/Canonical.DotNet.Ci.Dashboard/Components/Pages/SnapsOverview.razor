@@ -1,0 +1,172 @@
+@page "/snaps"
+@attribute [StreamRendering]
+@inject SnapService Service
+@inject IOptions<DashboardOptions> Dashboard
+
+<PageTitle>Snaps · @Dashboard.Value.Toolchain CI</PageTitle>
+
+<div class="p-panel">
+    <div class="p-panel__header is-sticky">
+        <h1 class="p-panel__title">All snaps</h1>
+    </div>
+    <div class="p-panel__content">
+        <div class="u-fixed-width matrix">
+            <table aria-label="Snap health">
+                <thead>
+                    <tr>
+                        <th>Snap</th><th>Status</th><th>Stable</th><th>Edge</th><th>Other channels</th><th>Last published</th>
+                        <th>Upstream</th><th>Signals</th><th>Issues + PRs</th><th>Links</th>
+                    </tr>
+                </thead>
+                <tbody>
+                    @foreach (var s in Service.Snaps)
+                    {
+                        <tr>
+                            <td>
+                                <a href="snaps/@s.Name"><strong>@s.Title</strong></a> <code>@s.Name</code>
+                                @if (rows.GetValueOrDefault(s.Name)?.View?.Store is { } st)
+                                {
+                                    <br /><span class="u-text--muted">@string.Join(" · ", new[] { st.Summary, st.License }.OfType<string>())</span>
+                                }
+                            </td>
+                            @if (!rows.TryGetValue(s.Name, out var row))
+                            {
+                                <td colspan="8"><i class="p-icon--spinner u-animation--spin"></i> Loading…</td>
+                            }
+                            else if (row.Error is not null)
+                            {
+                                <td colspan="8"><ErrorNotice Message="@row.Error" /></td>
+                            }
+                            else
+                            {
+                                var v = row.View!;
+                                var latest = v.Store.Latest;
+                                <td><SignalChip Name="@v.Overall.ToString()" Level="@v.Overall" Detail="Worst signal" /></td>
+                                @if (v.Streams is { } streams)
+                                {
+                                    // One row per product: each stream (Stable, LTS, Preview) is its own track or snap.
+                                    <td>@foreach (var x in streams) { <div>@x.Stream.Title: @(x.Stable?.Version ?? "—")</div> }</td>
+                                    <td>@foreach (var x in streams) { <div>@x.Stream.Title: @(x.Edge?.Version ?? "—")</div> }</td>
+                                    <td>—</td>
+                                    <td>@Format.Ago(v.LastPublished)</td>
+                                }
+                                else
+                                {
+                                    <td>@(latest.Stable?.Version ?? "—")</td>
+                                    <td>@(latest.Edge?.Version ?? "—")</td>
+                                    <td>
+                                        @foreach (var c in v.Store.Channels.Where(c => c.Track != "latest" || c.Risk is not ("stable" or "edge")))
+                                        {
+                                            <div><code>@c.Name</code> @c.Version</div>
+                                        }
+                                    </td>
+                                    <td>@Format.Ago(v.LastPublished)</td>
+                                }
+                                <td>
+                                    @if (s.Upstream is "")
+                                    {
+                                        <text>—</text>
+                                    }
+                                    else
+                                    {
+                                        <a href="https://github.com/@s.Upstream">@s.Upstream</a>
+                                    }
+                                </td>
+                                <td>
+                                    @foreach (var sig in v.Signals)
+                                    {
+                                        <SignalChip Name="@sig.Name" Level="@sig.Level" Detail="@sig.Detail" />
+                                    }
+                                </td>
+                                <td>@(v.OpenIssues?.ToString() ?? "—")</td>
+                            }
+                            <td>
+                                <a href="https://snapcraft.io/@s.Name">Store</a> ·
+                                <a href="https://github.com/@s.Repository">Repo</a> ·
+                                <a href="snaps/@s.Name/history">Builds</a>
+                            </td>
+                        </tr>
+                    }
+                    @if (Service.ContentSnaps is { } cs)
+                    {
+                        <tr>
+                            <td>
+                                <a href="snaps/content"><strong>Content snaps</strong></a>
+                                <br /><span class="u-text--muted">.NET runtime and SDK snaps</span>
+                            </td>
+                            @if (content is null)
+                            {
+                                <td colspan="8"><i class="p-icon--spinner u-animation--spin"></i> Loading…</td>
+                            }
+                            else if (content.Error is not null)
+                            {
+                                <td colspan="8"><ErrorNotice Message="@content.Error" /></td>
+                            }
+                            else
+                            {
+                                var overall = content.Signals.Max(x => x.Level);
+                                <td><SignalChip Name="@overall.ToString()" Level="@overall" Detail="Worst signal" /></td>
+                                <td colspan="3">Supported: .NET @string.Join(", ", content.Supported)</td>
+                                <td>@Format.Ago(content.LastPublished)</td>
+                                <td>—</td>
+                                <td>
+                                    @foreach (var sig in content.Signals)
+                                    {
+                                        <SignalChip Name="@sig.Name" Level="@sig.Level" Detail="@sig.Detail" />
+                                    }
+                                </td>
+                                <td>@(content.OpenIssues?.ToString() ?? "—")</td>
+                            }
+                            <td>
+                                <a href="snaps/content">Snaps</a> ·
+                                <a href="https://github.com/@cs.Repository">Repo</a> ·
+                                <a href="https://github.com/@cs.Repository/actions">Builds</a>
+                            </td>
+                        </tr>
+                    }
+                </tbody>
+            </table>
+        </div>
+    </div>
+</div>
+
+@code {
+    record Row(SnapHealthView? View, string? Error);
+    record ContentRow(IReadOnlyList<SnapSignal> Signals, IReadOnlyList<string> Supported, DateTimeOffset? LastPublished, int? OpenIssues, string? Error);
+
+    Dictionary<string, Row> rows = [];
+    ContentRow? content;
+
+    protected override async Task OnInitializedAsync()
+    {
+        // Each row loads independently: one failing source only affects its own row.
+        var snaps = Task.WhenAll(Service.Snaps.Select(async s =>
+        {
+            try { return (s.Name, Row: new Row(await Service.GetHealthAsync(s), null)); }
+            catch (Exception e) when (GitHubClient.IsSourceError(e)) { return (s.Name, Row: new Row(null, e.Message)); }
+        }));
+        var contentTask = LoadContentAsync();
+        rows = (await snaps).ToDictionary(x => x.Name, x => x.Row);
+        content = await contentTask;
+    }
+
+    async Task<ContentRow?> LoadContentAsync()
+    {
+        if (Service.ContentSnaps is not { } cs) return null;
+        try
+        {
+            var view = Service.GetContentAsync(cs);
+            var runs = Service.GetLatestRunsAsync(cs.Repository); // Build signal: non-PR runs only
+            var issues = Service.GetOpenIssuesAsync(cs.Repository);
+            await Task.WhenAll(view, runs, issues);
+            var v = view.Result;
+            var last = v.Store.Values.SelectMany(x => x?.Channels ?? []).Select(c => (DateTimeOffset?)c.CreatedAt).Max();
+            return new(SnapHealth.EvaluateContent(cs, v.Versions, v.Store, runs.Result, DateTimeOffset.UtcNow),
+                [.. v.Versions.Where(x => x.Supported).Select(x => x.Version)], last, issues.Result, null);
+        }
+        catch (Exception e) when (GitHubClient.IsSourceError(e))
+        {
+            return new([], [], null, null, e.Message);
+        }
+    }
+}
