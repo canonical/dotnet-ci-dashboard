@@ -31,7 +31,10 @@ public interface IPaged<T>
     IReadOnlyList<T> Items { get; }
 }
 
-public record RunList(int TotalCount, List<WorkflowRun> WorkflowRuns);
+public record RunList(int TotalCount, List<WorkflowRun> WorkflowRuns) : IPaged<WorkflowRun>
+{
+    public IReadOnlyList<WorkflowRun> Items => WorkflowRuns;
+}
 
 public record JobList(int TotalCount, List<WorkflowJob> Jobs) : IPaged<WorkflowJob>
 {

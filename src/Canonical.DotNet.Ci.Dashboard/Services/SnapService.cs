@@ -8,7 +8,7 @@ using Microsoft.Extensions.Options;
 namespace Canonical.DotNet.Ci.Dashboard.Services;
 
 /// <summary>Snap Store channel map (public API, no snapd socket) plus GitHub data for upstream and the snap repo.</summary>
-public partial class SnapService(HttpClient store, GitHubClient gh, IMemoryCache cache, IOptions<DashboardOptions> options)
+public partial class SnapService(HttpClient store, IHttpClientFactory httpFactory, GitHubClient gh, IMemoryCache cache, IOptions<DashboardOptions> options)
 {
     static readonly string[] Risks = ["stable", "candidate", "beta", "edge"];
 
@@ -25,9 +25,8 @@ public partial class SnapService(HttpClient store, GitHubClient gh, IMemoryCache
 
     /// <summary>Store channel map plus summary/license/publisher; null when the snap does not exist (404).</summary>
     public Task<SnapStoreView?> GetStoreAsync(string name) =>
-        cache.GetOrCreateAsync($"snap:{name}", async e =>
+        cache.GetOrFetchAsync($"snap:{name}", GitHubClient.Short, async () =>
         {
-            e.AbsoluteExpirationRelativeToNow = GitHubClient.Short;
             using var r = await store.GetAsync($"v2/snaps/info/{Uri.EscapeDataString(name)}?fields=version,revision,created-at,summary,license,publisher");
             if (r.StatusCode == HttpStatusCode.NotFound) return null;
             if (!r.IsSuccessStatusCode)
@@ -38,14 +37,13 @@ public partial class SnapService(HttpClient store, GitHubClient gh, IMemoryCache
 
     /// <summary>Microsoft's buildinfo for a PowerShell stream (absolute URL from config, follows the aka.ms redirect).</summary>
     public Task<BuildInfo> GetBuildInfoAsync(string url) =>
-        cache.GetOrCreateAsync($"buildinfo:{url}", async e =>
+        cache.GetOrFetchAsync($"buildinfo:{url}", GitHubClient.Short, async () =>
         {
-            e.AbsoluteExpirationRelativeToNow = GitHubClient.Short;
-            using var r = await store.GetAsync(url);
+            using var r = await httpFactory.CreateClient("public").GetAsync(url);
             if (!r.IsSuccessStatusCode)
                 throw new HttpRequestException($"Buildinfo {url} returned {(int)r.StatusCode}.");
             return (await r.Content.ReadFromJsonAsync<BuildInfo>(JsonSerializerOptions.Web))!;
-        })!;
+        });
 
     /// <summary>Each stream's channels, upstream buildinfo and latest run; a buildinfo failure only marks that stream.</summary>
     public async Task<List<StreamView>> GetStreamsAsync(SnapOptions s, IReadOnlyDictionary<string, WorkflowRun> runs)
@@ -67,14 +65,13 @@ public partial class SnapService(HttpClient store, GitHubClient gh, IMemoryCache
     public const string ReleasesIndexUrl = "https://builds.dotnet.microsoft.com/dotnet/release-metadata/releases-index.json";
 
     public Task<List<DotNetChannel>> GetReleasesIndexAsync() =>
-        cache.GetOrCreateAsync("dotnet:releases-index", async e =>
+        cache.GetOrFetchAsync("dotnet:releases-index", GitHubClient.Long, async () =>
         {
-            e.AbsoluteExpirationRelativeToNow = GitHubClient.Long;
-            using var r = await store.GetAsync(ReleasesIndexUrl);
+            using var r = await httpFactory.CreateClient("public").GetAsync(ReleasesIndexUrl);
             if (!r.IsSuccessStatusCode)
                 throw new HttpRequestException($"Microsoft releases index returned {(int)r.StatusCode}.");
             return (await r.Content.ReadFromJsonAsync<DotNetReleasesIndex>(StoreJson))!.ReleasesIndex;
-        })!;
+        });
 
     /// <summary>
     /// Versions from the repo's <c>snaps/{prefix}-{NN}</c> directories, support from Microsoft's index,
@@ -197,11 +194,12 @@ public partial class SnapService(HttpClient store, GitHubClient gh, IMemoryCache
     public async Task<List<Workflow>> GetWorkflowsAsync(SnapOptions s) =>
         (await gh.GetAsync<WorkflowList>($"repos/{s.Repository}/actions/workflows", GitHubClient.Short)).Workflows;
 
-    public async Task<List<WorkflowRun>> GetRunsAsync(SnapOptions s, long workflowId) =>
-        (await gh.GetAsync<RunList>($"repos/{s.Repository}/actions/workflows/{workflowId}/runs?per_page=10", GitHubClient.Short)).WorkflowRuns;
+    // shortcut: the newest 100 runs (2 pages of 50); raise maxPages if older history is needed.
+    public Task<List<WorkflowRun>> GetRunsAsync(SnapOptions s, long workflowId) =>
+        gh.GetAllPagesAsync<RunList, WorkflowRun>($"repos/{s.Repository}/actions/workflows/{workflowId}/runs?per_page=50", GitHubClient.Short, maxPages: 2);
 
-    public async Task<List<WorkflowJob>> GetJobsAsync(SnapOptions s, long runId) =>
-        (await gh.GetAsync<JobList>($"repos/{s.Repository}/actions/runs/{runId}/jobs?per_page=100", GitHubClient.Short)).Jobs;
+    public Task<List<WorkflowJob>> GetJobsAsync(SnapOptions s, long runId) =>
+        gh.GetAllPagesAsync<JobList, WorkflowJob>($"repos/{s.Repository}/actions/runs/{runId}/jobs?per_page=100", GitHubClient.Short);
 }
 
 public record DotNetReleasesIndex(List<DotNetChannel> ReleasesIndex);

@@ -110,7 +110,8 @@ Everything is configured in `src/Canonical.DotNet.Ci.Dashboard/appsettings.json`
 under `Dashboard`, and can be overridden with environment variables such as
 `Dashboard__HistoryRuns=30`. `Dashboard:Toolchain` (here `.NET`) is required: it names
 the toolchain in page titles, the navigation and matrix labels. Pipeline slugs and snap
-names must be unique; the app refuses to start otherwise.
+names must be unique; the app refuses to start otherwise. With a token set, the overview
+data is reloaded in the background every `Dashboard:WarmupMinutes` (default 4, `0` disables).
 
 ```jsonc
 {

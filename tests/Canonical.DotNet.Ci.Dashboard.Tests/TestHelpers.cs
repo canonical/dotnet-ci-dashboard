@@ -26,3 +26,9 @@ class FakeHandler(Func<HttpRequestMessage, HttpResponseMessage> respond) : HttpM
     public static HttpResponseMessage Json(string json, HttpStatusCode code = HttpStatusCode.OK) =>
         new(code) { Content = new StringContent(json, System.Text.Encoding.UTF8, "application/json") };
 }
+
+/// <summary>Hands out clients on one handler, for services that ask the factory for a named client.</summary>
+class FakeHttpFactory(HttpMessageHandler handler) : IHttpClientFactory
+{
+    public HttpClient CreateClient(string name) => new(handler, disposeHandler: false);
+}

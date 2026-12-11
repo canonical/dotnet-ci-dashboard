@@ -53,9 +53,9 @@
                             <tr>
                                 <td aria-label="Run"><a href="@run.HtmlUrl">#@run.RunNumber</a>@(run.RunAttempt > 1 ? $" (attempt {run.RunAttempt})" : "")</td>
                                 <td aria-label="Started">@Format.Date(run.RunStartedAt) · @Format.Ago(run.RunStartedAt)</td>
-                                <td aria-label="Duration">@Format.Duration(run.Status == "completed" ? run.UpdatedAt - run.RunStartedAt : DateTimeOffset.UtcNow - run.RunStartedAt)</td>
+                                <td aria-label="Duration">@Format.Duration(Format.RunDuration(run, DateTimeOffset.UtcNow))</td>
                                 <td aria-label="Trigger">@run.Event</td>
-                                <td aria-label="Commit"><a href="https://github.com/@pipeline.Repository/commit/@run.HeadSha"><code>@run.HeadSha[..7]</code></a> @run.HeadBranch</td>
+                                <td aria-label="Commit"><a href="https://github.com/@pipeline.Repository/commit/@run.HeadSha"><code>@Format.ShortSha(run.HeadSha)</code></a> @run.HeadBranch</td>
                             </tr>
                         </tbody>
                     </table>

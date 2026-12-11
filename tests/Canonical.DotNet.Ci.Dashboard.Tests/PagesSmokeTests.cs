@@ -22,12 +22,13 @@ public class DashboardFactory : WebApplicationFactory<Program>
 
     protected override void ConfigureWebHost(IWebHostBuilder builder)
     {
-        builder.ConfigureAppConfiguration((_, c) => c.AddInMemoryCollection(Settings));
+        builder.ConfigureAppConfiguration((_, c) => c.AddInMemoryCollection(new Dictionary<string, string?> { ["Dashboard:WarmupMinutes"] = "0" }).AddInMemoryCollection(Settings));
         builder.ConfigureTestServices(s =>
         {
             var r = Respond;
             s.AddHttpClient<GitHubClient>().ConfigurePrimaryHttpMessageHandler(() => new FakeHandler(r));
             s.AddHttpClient<SnapService>().ConfigurePrimaryHttpMessageHandler(() => new FakeHandler(r));
+            s.AddHttpClient("public").ConfigurePrimaryHttpMessageHandler(() => new FakeHandler(r));
             s.AddSingleton(Fixture.Ubuntu);
             if (Options is { } o) s.PostConfigure(o);
         });
@@ -304,6 +305,52 @@ public class PagesSmokeTests : IClassFixture<DashboardFactory>
         requests.Clear();
         await client.GetStringAsync("/snaps"); // the snaps page still shows issue counts
         Assert.Contains(requests, u => u == "/repos/canonical/netcoredbg-snap");
+    }
+
+    [Fact]
+    public async Task Pages_send_a_content_security_policy()
+    {
+        var r = await factory.CreateClient().GetAsync("/");
+        var csp = string.Join(";", r.Headers.GetValues("Content-Security-Policy"));
+        Assert.Contains("script-src 'self' https://cdn.plot.ly", csp);
+        Assert.DoesNotContain("unsafe-eval", csp);
+    }
+
+    [Fact]
+    public async Task Buildinfo_goes_without_snap_store_headers()
+    {
+        var series = new ConcurrentDictionary<string, bool>();
+        using var spy = new DashboardFactory { Respond = r =>
+        {
+            series[r.RequestUri!.AbsolutePath] = r.Headers.Contains("Snap-Device-Series");
+            return DashboardFactory.FromFixtures(r);
+        } };
+
+        await spy.CreateClient().GetStringAsync("/snaps/powershell");
+
+        Assert.False(series["/pwsh-buildinfo-stable"]);
+        Assert.True(series["/v2/snaps/info/powershell"]);
+    }
+
+    [Fact]
+    public async Task Warmup_runs_only_when_enabled_and_a_token_is_set()
+    {
+        async Task<int> Requests(string minutes, string token = "t")
+        {
+            var n = 0;
+            using var f = new DashboardFactory
+            {
+                Settings = new() { ["GitHub:Token"] = token, ["Dashboard:WarmupMinutes"] = minutes },
+                Respond = r => { Interlocked.Increment(ref n); return DashboardFactory.FromFixtures(r); },
+            };
+            f.CreateClient(); // starts the host and its background services
+            SpinWait.SpinUntil(() => Volatile.Read(ref n) > 0, 2000);
+            return Volatile.Read(ref n);
+        }
+
+        Assert.Equal(0, await Requests("0"));
+        Assert.Equal(0, await Requests("4", token: "")); // enabled, but no token to spend
+        Assert.True(await Requests("4") > 0);
     }
 
     [Theory]

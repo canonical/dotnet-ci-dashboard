@@ -1,3 +1,5 @@
+using Canonical.DotNet.Ci.Dashboard.Models;
+
 namespace Canonical.DotNet.Ci.Dashboard.Services;
 
 public static class Format
@@ -9,6 +11,11 @@ public static class Format
         { TotalHours: < 1 } t => $"{t.Minutes}m {t.Seconds:00}s",
         var t => $"{(int)t.Value.TotalHours}h {t.Value.Minutes:00}m",
     };
+
+    public static string ShortSha(string? s) => s is { Length: > 7 } ? s[..7] : s ?? "";
+
+    /// <summary>Wall time of a run: until its last update once completed, else until <paramref name="now"/>.</summary>
+    public static TimeSpan? RunDuration(WorkflowRun r, DateTimeOffset now) => (r.Status == "completed" ? r.UpdatedAt : now) - r.RunStartedAt;
 
     public static string Ago(DateTimeOffset? when, DateTimeOffset? now = null)
     {

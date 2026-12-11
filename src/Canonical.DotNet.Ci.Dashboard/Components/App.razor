@@ -13,8 +13,8 @@
 </head>
 
 <body>
-    @* Apply the saved theme before first paint so dark mode does not flash light. *@
-    <script>if (localStorage.getItem('theme-preference') === 'dark') document.body.classList.add('is-dark');</script>
+    @* Apply the saved theme before first paint so dark mode does not flash light; a file, not inline, for the CSP. *@
+    <script src="@Assets["js/theme.js"]"></script>
     <Routes />
     <script src="@Assets["js/app.js"]"></script>
     <script src="@Assets["js/history.js"]"></script>

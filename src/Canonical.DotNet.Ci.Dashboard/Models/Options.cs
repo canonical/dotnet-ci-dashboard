@@ -11,6 +11,8 @@ public record DashboardOptions
     public List<SnapOptions> Snaps { get; set; } = [];
     public ContentSnapsOptions? ContentSnaps { get; set; }
     public int HistoryRuns { get; set; } = 20;
+    /// <summary>Minutes between background loads of the overview data, under the 5-minute cache TTL; 0 disables.</summary>
+    public int WarmupMinutes { get; set; } = 4;
 }
 
 public record PipelineOptions

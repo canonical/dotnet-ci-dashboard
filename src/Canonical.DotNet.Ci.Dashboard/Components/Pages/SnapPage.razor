@@ -169,7 +169,7 @@
                                         @foreach (var c in commits)
                                         {
                                             <tr>
-                                                <td><a href="@c.HtmlUrl"><code>@c.Sha[..7]</code></a><br /><span class="u-text--muted">@Format.Date(c.Commit.Author?.Date)</span></td>
+                                                <td><a href="@c.HtmlUrl"><code>@Format.ShortSha(c.Sha)</code></a><br /><span class="u-text--muted">@Format.Date(c.Commit.Author?.Date)</span></td>
                                                 <td>@c.Commit.Message.Split('\n')[0]</td>
                                                 <td>
                                                     @if (SnapService.IsPublishedCommit(c.Sha, channels.Edge?.Version))
@@ -212,14 +212,15 @@
         {
             var st = Service.GetStoreAsync(snap.Name);
             var rel = snap.Upstream is "" || snap.Streams.Count > 0 ? Task.FromResult(new List<Release>()) : Service.GetReleasesAsync(snap);
-            await Task.WhenAll(st, rel);
+            var runs = snap.Streams.Count > 0 ? Service.GetLatestRunsAsync(snap.Repository) : Task.FromResult(new Dictionary<string, WorkflowRun>());
+            await Task.WhenAll(st, rel, runs);
             var view = st.Result ?? throw new HttpRequestException($"Snap '{snap.Name}' is not in the Snap Store.");
             releases = rel.Result;
-            if (snap.Streams.Count > 0)
-                streams = await Service.GetStreamsAsync(snap, await Service.GetLatestRunsAsync(snap.Repository));
+            var str = snap.Streams.Count > 0 ? Service.GetStreamsAsync(snap, runs.Result) : null;
             // Commits only feed the commits card, which needs a sha-versioned edge.
-            if (snap.Upstream is not "" && SnapService.EdgeSha(view.Latest.Edge?.Version) is not null)
-                commits = await Service.GetCommitsAsync(snap);
+            var com = snap.Upstream is not "" && SnapService.EdgeSha(view.Latest.Edge?.Version) is not null ? Service.GetCommitsAsync(snap) : Task.FromResult(commits);
+            await Task.WhenAll(str ?? Task.CompletedTask, com);
+            (streams, commits) = (str?.Result, com.Result);
             storeView = view;
         }
         catch (Exception e) when (GitHubClient.IsSourceError(e))

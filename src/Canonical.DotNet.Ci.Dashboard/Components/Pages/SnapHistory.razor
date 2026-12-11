@@ -51,7 +51,7 @@
                                     <td aria-label="Run"><a href="snaps/@snap.Name/history?workflow=@workflow!.Id&run=@r.Id">#@r.RunNumber</a></td>
                                     <td aria-label="Status"><StatusLabel Status="@r.Status" Conclusion="@r.Conclusion" /></td>
                                     <td aria-label="Started">@Format.Date(r.RunStartedAt) · @Format.Ago(r.RunStartedAt)</td>
-                                    <td aria-label="Duration">@Format.Duration(r.UpdatedAt - r.RunStartedAt)</td>
+                                    <td aria-label="Duration">@Format.Duration(Format.RunDuration(r, DateTimeOffset.UtcNow))</td>
                                     <td aria-label="Branch">@r.HeadBranch <a href="@r.HtmlUrl">GitHub</a></td>
                                 </tr>
                             }
