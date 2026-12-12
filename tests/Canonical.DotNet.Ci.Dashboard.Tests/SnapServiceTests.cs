@@ -82,7 +82,7 @@ public class SnapServiceTests
         var handler = new FakeHandler(_ => FakeHandler.Json(Fixture.Text("snap-repo-runs.json")));
         var cache = new MemoryCache(new MemoryCacheOptions());
         var gh = new GitHubClient(new HttpClient(handler) { BaseAddress = new Uri("https://api.github.com/") }, cache);
-        var svc = new SnapService(new HttpClient(), gh, cache, Microsoft.Extensions.Options.Options.Create(new DashboardOptions()));
+        var svc = new SnapService(new HttpClient(), new FakeHttpFactory(handler), gh, cache, Microsoft.Extensions.Options.Options.Create(new DashboardOptions()));
 
         var runs = await svc.GetLatestRunsAsync("canonical/dotnet-content-snaps");
 
@@ -97,8 +97,9 @@ public class SnapServiceTests
     {
         var cache = new MemoryCache(new MemoryCacheOptions());
         var gh = new GitHubClient(new HttpClient(new FakeHandler(github)) { BaseAddress = new Uri("https://api.github.com/") }, cache);
-        var st = new HttpClient(new FakeHandler(store ?? (_ => FakeHandler.Json(Fixture.Text("snap-netcoredbg.json"))))) { BaseAddress = new Uri("https://api.snapcraft.io/") };
-        return new SnapService(st, gh, cache, Microsoft.Extensions.Options.Options.Create(new DashboardOptions()));
+        var storeHandler = new FakeHandler(store ?? (_ => FakeHandler.Json(Fixture.Text("snap-netcoredbg.json"))));
+        var st = new HttpClient(storeHandler) { BaseAddress = new Uri("https://api.snapcraft.io/") };
+        return new SnapService(st, new FakeHttpFactory(storeHandler), gh, cache, Microsoft.Extensions.Options.Options.Create(new DashboardOptions()));
     }
 
     [Fact]
@@ -171,5 +172,35 @@ public class SnapServiceTests
         Assert.Equal(["11.0", "10.0"], v.Where(x => x.Supported).Select(x => x.Version)); // 8.0 and 9.0 went EOL 2026-11-10
         Assert.Equal(("eol", "2026-11-10", "dotnet-80.yaml"), (v[3].SupportPhase, v[3].EolDate, v[3].Workflow));
         Assert.True(SnapService.ContentVersions([new("dotnet-sdk-120", "dir")], index, [])[0] is { Supported: true, SupportPhase: null, Workflow: null });
+    }
+
+    [Fact]
+    public async Task Jobs_are_read_from_every_page()
+    {
+        var page1 = $$"""{"total_count":101,"jobs":[{{string.Join(",", Enumerable.Range(1, 100).Select(i => $$"""{"id":{{i}},"run_attempt":1,"name":"j","status":"completed","html_url":"u"}"""))}}]}""";
+        const string page2 = """{"total_count":101,"jobs":[{"id":101,"run_attempt":1,"name":"j","status":"completed","html_url":"u"}]}""";
+        var svc = Service(r => FakeHandler.Json(r.RequestUri!.Query.EndsWith("&page=1") ? page1 : page2));
+
+        var jobs = await svc.GetJobsAsync(Netcoredbg, 7);
+
+        Assert.Equal(Enumerable.Range(1, 101).Select(i => (long)i), jobs.Select(j => j.Id));
+    }
+
+    [Fact]
+    public async Task Runs_are_read_from_every_page()
+    {
+        static string Run(int i) => $$"""{"id":{{i}},"run_number":{{i}},"run_attempt":1,"status":"completed","conclusion":"success","event":"push","head_sha":"a","html_url":"u","created_at":"2026-12-01T00:00:00Z","updated_at":"2026-12-01T00:00:00Z"}""";
+        var handler = new List<string>();
+        var svc = Service(r =>
+        {
+            lock (handler) handler.Add(r.RequestUri!.PathAndQuery);
+            var first = r.RequestUri!.Query.EndsWith("&page=1");
+            return FakeHandler.Json($$"""{"total_count":60,"workflow_runs":[{{string.Join(",", (first ? Enumerable.Range(1, 50) : Enumerable.Range(51, 10)).Select(Run))}}]}""");
+        });
+
+        var runs = await svc.GetRunsAsync(Netcoredbg, 9);
+
+        Assert.Equal(Enumerable.Range(1, 60).Select(i => (long)i), runs.Select(r => r.Id));
+        Assert.Equal(["/repos/canonical/netcoredbg-snap/actions/workflows/9/runs?per_page=50&page=1", "/repos/canonical/netcoredbg-snap/actions/workflows/9/runs?per_page=50&page=2"], handler);
     }
 }

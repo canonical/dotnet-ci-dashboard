@@ -5,7 +5,11 @@ using Microsoft.Extensions.Caching.Memory;
 
 namespace Canonical.DotNet.Ci.Dashboard.Services;
 
-public class GitHubException(string message) : Exception(message);
+public class GitHubException(string message, DateTimeOffset? resetAt = null) : Exception(message)
+{
+    /// <summary>When a rate limit lifts (x-ratelimit-reset); null for other failures.</summary>
+    public DateTimeOffset? ResetAt { get; } = resetAt;
+}
 
 public class GitHubClient(HttpClient http, IMemoryCache cache)
 {
@@ -18,26 +22,22 @@ public class GitHubClient(HttpClient http, IMemoryCache cache)
     };
 
     /// <param name="cacheTag">Extra cache-key part, e.g. a run's updated_at so a re-run invalidates 24h entries.</param>
-    public async Task<T> GetAsync<T>(string path, TimeSpan ttl, string? cacheTag = null)
-    {
-        var key = $"gh:{path}#{cacheTag}";
-        if (cache.TryGetValue(key, out T? hit)) return hit!;
+    public Task<T> GetAsync<T>(string path, TimeSpan ttl, string? cacheTag = null) =>
+        cache.GetOrFetchAsync($"gh:{path}#{cacheTag}", ttl, async () =>
+        {
+            using var response = await http.GetAsync(path);
+            if (!response.IsSuccessStatusCode) throw ToException(response, path);
+            return await response.Content.ReadFromJsonAsync<T>(Json)
+                ?? throw new GitHubException($"GitHub returned an empty body for {StripQuery(path)}.");
+        }, e => e is GitHubException { ResetAt: { } at } && at - DateTimeOffset.UtcNow is { Ticks: > 0 } wait ? wait : null);
 
-        using var response = await http.GetAsync(path);
-        if (!response.IsSuccessStatusCode) throw ToException(response, path);
-        var value = await response.Content.ReadFromJsonAsync<T>(Json)
-            ?? throw new GitHubException($"GitHub returned an empty body for {StripQuery(path)}.");
-        cache.Set(key, value, ttl);
-        return value;
-    }
-
-    /// <summary>Follows <c>page=</c> until <c>total_count</c> items are read (max 10 pages).</summary>
-    public async Task<List<T>> GetAllPagesAsync<TPage, T>(string path, TimeSpan ttl, string? cacheTag = null)
+    /// <summary>Follows <c>page=</c> until <c>total_count</c> items are read (max <paramref name="maxPages"/> pages).</summary>
+    public async Task<List<T>> GetAllPagesAsync<TPage, T>(string path, TimeSpan ttl, string? cacheTag = null, int maxPages = 10)
         where TPage : IPaged<T>
     {
         var all = new List<T>();
         var sep = path.Contains('?') ? '&' : '?';
-        for (var page = 1; page <= 10; page++)
+        for (var page = 1; page <= maxPages; page++)
         {
             var p = await GetAsync<TPage>($"{path}{sep}page={page}", ttl, cacheTag);
             all.AddRange(p.Items);
@@ -56,9 +56,9 @@ public class GitHubClient(HttpClient http, IMemoryCache cache)
             || (r.StatusCode == HttpStatusCode.Forbidden && Header(r, "x-ratelimit-remaining") == "0");
         if (limited)
         {
-            var until = long.TryParse(Header(r, "x-ratelimit-reset"), out var s)
-                ? $" until {DateTimeOffset.FromUnixTimeSeconds(s):HH:mm} UTC" : "";
-            return new($"GitHub API rate limited{until}; set GitHub__Token to raise the limit.");
+            DateTimeOffset? reset = long.TryParse(Header(r, "x-ratelimit-reset"), out var s) ? DateTimeOffset.FromUnixTimeSeconds(s) : null;
+            var until = reset is { } at ? $" until {at:HH:mm} UTC" : "";
+            return new($"GitHub API rate limited{until}; set GitHub__Token to raise the limit.", reset);
         }
         if (r.StatusCode == HttpStatusCode.NotFound)
             return new($"GitHub returned 404 for {StripQuery(path)}: check the repository and workflow names in the Dashboard config.");

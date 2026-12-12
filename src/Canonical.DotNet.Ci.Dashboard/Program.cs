@@ -29,7 +29,10 @@ builder.Services.AddHttpClient<SnapService>(c =>
     c.DefaultRequestHeaders.UserAgent.ParseAdd("canonical-dotnet-ci-dashboard"); // the store rejects requests without one
     c.DefaultRequestHeaders.Add("Snap-Device-Series", "16");
 });
+// aka.ms buildinfo and builds.dotnet.microsoft.com: no Snap Store headers.
+builder.Services.AddHttpClient("public", c => c.DefaultRequestHeaders.UserAgent.ParseAdd("canonical-dotnet-ci-dashboard"));
 builder.Services.AddScoped<PipelineService>();
+builder.Services.AddHostedService<WarmupService>();
 
 // Behind the ingress: trust X-Forwarded-* from any proxy (restrict KnownProxies when deploying).
 builder.Services.Configure<ForwardedHeadersOptions>(o =>
@@ -47,6 +50,14 @@ if (!app.Services.GetRequiredService<UbuntuReleases>().Available)
     app.Logger.LogWarning("{Path} not found (install distro-info-data): releases stay numeric and VMR artifacts will not match", UbuntuReleases.DefaultPath);
 
 app.UseForwardedHeaders();
+// Hosts: Vanilla CSS, its fonts and images (assets.ubuntu.com) and Plotly (history.js). Inline styles come from Plotly and Blazor.
+app.Use((ctx, next) =>
+{
+    ctx.Response.Headers.ContentSecurityPolicy = "default-src 'self'; script-src 'self' https://cdn.plot.ly; "
+        + "style-src 'self' 'unsafe-inline' https://assets.ubuntu.com; img-src 'self' data: https://assets.ubuntu.com; "
+        + "font-src https://assets.ubuntu.com; connect-src 'self'";
+    return next();
+});
 if (!app.Environment.IsDevelopment())
 {
     app.UseExceptionHandler("/Error", createScopeForErrors: true);

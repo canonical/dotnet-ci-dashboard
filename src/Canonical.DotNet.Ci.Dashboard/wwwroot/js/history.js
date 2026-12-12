@@ -3,6 +3,8 @@
 // Plotly itself is only fetched when a page actually has a chart.
 (function () {
   var PLOTLY = "https://cdn.plot.ly/plotly-2.35.2.min.js";
+  // SRI: curl -s $PLOTLY | openssl dgst -sha384 -binary | base64 (update together with the version).
+  var PLOTLY_SRI = "sha384-cCVCZkAjYNxaYKbM8lsArLznDF/SvMFr1jcZrvOpSTCa0W40ZAdLzHCEulnUa5i7";
   var loading = false;
 
   function unavailable() {
@@ -19,6 +21,8 @@
       loading = true;
       var s = document.createElement("script");
       s.src = PLOTLY;
+      s.integrity = PLOTLY_SRI;
+      s.crossOrigin = "anonymous";
       s.charset = "utf-8";
       s.onload = function () { loading = false; draw(); };
       s.onerror = function () { loading = false; unavailable(); };

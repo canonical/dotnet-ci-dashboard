@@ -44,7 +44,7 @@
                                     <td aria-label="Run"><a href="pipelines/@pipeline.Slug?run=@r.Id">#@r.RunNumber</a></td>
                                     <td aria-label="Status"><StatusLabel Status="@r.Status" Conclusion="@r.Conclusion" /></td>
                                     <td aria-label="Started">@Format.Date(r.RunStartedAt)</td>
-                                    <td aria-label="Duration">@Format.Duration(r.Status == "completed" ? r.UpdatedAt - r.RunStartedAt : DateTimeOffset.UtcNow - r.RunStartedAt)</td>
+                                    <td aria-label="Duration">@Format.Duration(Format.RunDuration(r, DateTimeOffset.UtcNow))</td>
                                     <td aria-label="Trigger">@r.Event</td>
                                     <td aria-label="Branch">@r.HeadBranch</td>
                                 </tr>
