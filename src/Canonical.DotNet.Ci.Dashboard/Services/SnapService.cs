@@ -12,7 +12,7 @@ public partial class SnapService(HttpClient store, IHttpClientFactory httpFactor
 {
     static readonly string[] Risks = ["stable", "candidate", "beta", "edge"];
 
-    static readonly JsonSerializerOptions StoreJson = new(JsonSerializerDefaults.Web)
+    internal static readonly JsonSerializerOptions StoreJson = new(JsonSerializerDefaults.Web)
     {
         PropertyNamingPolicy = JsonNamingPolicy.KebabCaseLower,
     };
@@ -203,7 +203,16 @@ public partial class SnapService(HttpClient store, IHttpClientFactory httpFactor
 }
 
 public record DotNetReleasesIndex(List<DotNetChannel> ReleasesIndex);
-public record DotNetChannel(string ChannelVersion, string SupportPhase, string? EolDate);
+public record DotNetChannel(string ChannelVersion, string SupportPhase, string? EolDate, string? LatestRelease = null, DateOnly? LatestReleaseDate = null)
+{
+    /// <summary>
+    /// The index has no notes URL; every GA entry in releases.json 8.0–11.0 uses this dotnet/core path.
+    /// Previews use irregular paths, so they get the channel's folder.
+    /// </summary>
+    public string ReleaseNotesUrl => LatestRelease is { } r && !r.Contains('-')
+        ? $"https://github.com/dotnet/core/blob/main/release-notes/{ChannelVersion}/{r}/{r}.md"
+        : $"https://github.com/dotnet/core/tree/main/release-notes/{ChannelVersion}";
+}
 public record StoreInfo(List<StoreChannelEntry> ChannelMap, StoreSnap? Snap = null);
 public record StoreSnap(string? Summary, string? License, StorePublisher? Publisher);
 public record StorePublisher(string? DisplayName);

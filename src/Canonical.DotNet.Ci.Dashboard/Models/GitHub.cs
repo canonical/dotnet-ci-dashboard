@@ -49,4 +49,4 @@ public record ArtifactList(int TotalCount, List<WorkflowArtifact> Artifacts) : I
 public record WorkflowList(int TotalCount, List<Workflow> Workflows);
 
 public record RepoInfo(int OpenIssuesCount);
-public record RepoContent(string Name, string Type);
+public record RepoContent(string Name, string Type, string? DownloadUrl = null);

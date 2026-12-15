@@ -10,6 +10,13 @@ static class Fixture
     public static string Text(string name) => File.ReadAllText(Path(name));
     public static T Load<T>(string name) => JsonSerializer.Deserialize<T>(Text(name), GitHubClient.Json)!;
     public static UbuntuReleases Ubuntu => new(Path("ubuntu.csv"));
+    /// <summary>The fixtures' "today": jammy … tenacious are supported in ubuntu.csv, questing is not.</summary>
+    public static readonly TimeProvider Clock = new FixedTime(new(2026, 12, 11, 12, 0, 0, TimeSpan.Zero));
+}
+
+class FixedTime(DateTimeOffset now) : TimeProvider
+{
+    public override DateTimeOffset GetUtcNow() => now;
 }
 
 /// <summary>Answers every request with <paramref name="respond"/> and records the URLs asked for.</summary>

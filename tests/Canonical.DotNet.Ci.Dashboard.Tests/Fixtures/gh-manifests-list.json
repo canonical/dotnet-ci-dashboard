@@ -1,0 +1,82 @@
+[
+  {
+    "name": "jammy.json",
+    "path": "src/ReleasesFileGenerator.Console/Manifests/jammy.json",
+    "sha": "b09f39d03039cd42d887e072ac7cbd3a0118225b",
+    "size": 2350,
+    "url": "https://api.github.com/repos/canonical/dotnet-release-file-generator/contents/src/ReleasesFileGenerator.Console/Manifests/jammy.json?ref=main",
+    "html_url": "https://github.com/canonical/dotnet-release-file-generator/blob/main/src/ReleasesFileGenerator.Console/Manifests/jammy.json",
+    "git_url": "https://api.github.com/repos/canonical/dotnet-release-file-generator/git/blobs/b09f39d03039cd42d887e072ac7cbd3a0118225b",
+    "download_url": "https://raw.githubusercontent.com/canonical/dotnet-release-file-generator/main/src/ReleasesFileGenerator.Console/Manifests/jammy.json",
+    "type": "file",
+    "_links": {
+      "self": "https://api.github.com/repos/canonical/dotnet-release-file-generator/contents/src/ReleasesFileGenerator.Console/Manifests/jammy.json?ref=main",
+      "git": "https://api.github.com/repos/canonical/dotnet-release-file-generator/git/blobs/b09f39d03039cd42d887e072ac7cbd3a0118225b",
+      "html": "https://github.com/canonical/dotnet-release-file-generator/blob/main/src/ReleasesFileGenerator.Console/Manifests/jammy.json"
+    }
+  },
+  {
+    "name": "noble.json",
+    "path": "src/ReleasesFileGenerator.Console/Manifests/noble.json",
+    "sha": "b8497726f9747c02afce572723d23605fcf498ac",
+    "size": 2353,
+    "url": "https://api.github.com/repos/canonical/dotnet-release-file-generator/contents/src/ReleasesFileGenerator.Console/Manifests/noble.json?ref=main",
+    "html_url": "https://github.com/canonical/dotnet-release-file-generator/blob/main/src/ReleasesFileGenerator.Console/Manifests/noble.json",
+    "git_url": "https://api.github.com/repos/canonical/dotnet-release-file-generator/git/blobs/b8497726f9747c02afce572723d23605fcf498ac",
+    "download_url": "https://raw.githubusercontent.com/canonical/dotnet-release-file-generator/main/src/ReleasesFileGenerator.Console/Manifests/noble.json",
+    "type": "file",
+    "_links": {
+      "self": "https://api.github.com/repos/canonical/dotnet-release-file-generator/contents/src/ReleasesFileGenerator.Console/Manifests/noble.json?ref=main",
+      "git": "https://api.github.com/repos/canonical/dotnet-release-file-generator/git/blobs/b8497726f9747c02afce572723d23605fcf498ac",
+      "html": "https://github.com/canonical/dotnet-release-file-generator/blob/main/src/ReleasesFileGenerator.Console/Manifests/noble.json"
+    }
+  },
+  {
+    "name": "resolute.json",
+    "path": "src/ReleasesFileGenerator.Console/Manifests/resolute.json",
+    "sha": "010ef0eac728cb6e60691506bf53827d9f13f1c0",
+    "size": 1576,
+    "url": "https://api.github.com/repos/canonical/dotnet-release-file-generator/contents/src/ReleasesFileGenerator.Console/Manifests/resolute.json?ref=main",
+    "html_url": "https://github.com/canonical/dotnet-release-file-generator/blob/main/src/ReleasesFileGenerator.Console/Manifests/resolute.json",
+    "git_url": "https://api.github.com/repos/canonical/dotnet-release-file-generator/git/blobs/010ef0eac728cb6e60691506bf53827d9f13f1c0",
+    "download_url": "https://raw.githubusercontent.com/canonical/dotnet-release-file-generator/main/src/ReleasesFileGenerator.Console/Manifests/resolute.json",
+    "type": "file",
+    "_links": {
+      "self": "https://api.github.com/repos/canonical/dotnet-release-file-generator/contents/src/ReleasesFileGenerator.Console/Manifests/resolute.json?ref=main",
+      "git": "https://api.github.com/repos/canonical/dotnet-release-file-generator/git/blobs/010ef0eac728cb6e60691506bf53827d9f13f1c0",
+      "html": "https://github.com/canonical/dotnet-release-file-generator/blob/main/src/ReleasesFileGenerator.Console/Manifests/resolute.json"
+    }
+  },
+  {
+    "name": "stonking.json",
+    "path": "src/ReleasesFileGenerator.Console/Manifests/stonking.json",
+    "sha": "c2c3b32c81124c727d23f1ee8623bef88fdd7921",
+    "size": 1573,
+    "url": "https://api.github.com/repos/canonical/dotnet-release-file-generator/contents/src/ReleasesFileGenerator.Console/Manifests/stonking.json?ref=main",
+    "html_url": "https://github.com/canonical/dotnet-release-file-generator/blob/main/src/ReleasesFileGenerator.Console/Manifests/stonking.json",
+    "git_url": "https://api.github.com/repos/canonical/dotnet-release-file-generator/git/blobs/c2c3b32c81124c727d23f1ee8623bef88fdd7921",
+    "download_url": "https://raw.githubusercontent.com/canonical/dotnet-release-file-generator/main/src/ReleasesFileGenerator.Console/Manifests/stonking.json",
+    "type": "file",
+    "_links": {
+      "self": "https://api.github.com/repos/canonical/dotnet-release-file-generator/contents/src/ReleasesFileGenerator.Console/Manifests/stonking.json?ref=main",
+      "git": "https://api.github.com/repos/canonical/dotnet-release-file-generator/git/blobs/c2c3b32c81124c727d23f1ee8623bef88fdd7921",
+      "html": "https://github.com/canonical/dotnet-release-file-generator/blob/main/src/ReleasesFileGenerator.Console/Manifests/stonking.json"
+    }
+  },
+  {
+    "name": "tenacious.json",
+    "path": "src/ReleasesFileGenerator.Console/Manifests/tenacious.json",
+    "sha": "af540779a20075dcf3901873bedd6dee09aa7a4b",
+    "size": 793,
+    "url": "https://api.github.com/repos/canonical/dotnet-release-file-generator/contents/src/ReleasesFileGenerator.Console/Manifests/tenacious.json?ref=main",
+    "html_url": "https://github.com/canonical/dotnet-release-file-generator/blob/main/src/ReleasesFileGenerator.Console/Manifests/tenacious.json",
+    "git_url": "https://api.github.com/repos/canonical/dotnet-release-file-generator/git/blobs/af540779a20075dcf3901873bedd6dee09aa7a4b",
+    "download_url": "https://raw.githubusercontent.com/canonical/dotnet-release-file-generator/main/src/ReleasesFileGenerator.Console/Manifests/tenacious.json",
+    "type": "file",
+    "_links": {
+      "self": "https://api.github.com/repos/canonical/dotnet-release-file-generator/contents/src/ReleasesFileGenerator.Console/Manifests/tenacious.json?ref=main",
+      "git": "https://api.github.com/repos/canonical/dotnet-release-file-generator/git/blobs/af540779a20075dcf3901873bedd6dee09aa7a4b",
+      "html": "https://github.com/canonical/dotnet-release-file-generator/blob/main/src/ReleasesFileGenerator.Console/Manifests/tenacious.json"
+    }
+  }
+]

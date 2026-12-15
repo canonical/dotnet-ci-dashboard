@@ -2,6 +2,7 @@
 @attribute [StreamRendering]
 @inject PipelineService Pipelines
 @inject SnapService Snaps
+@inject LaunchpadService Launchpad
 @inject NavigationManager Nav
 @inject IOptions<DashboardOptions> Dashboard
 
@@ -24,6 +25,8 @@
             var ci = OverviewHealth.Aggregate(pipelineRows.Values.Select(r => r.Level), ciLoading);
             var relLoading = snapRows.Count < Snaps.Snaps.Count;
             var rel = OverviewHealth.Aggregate(snapRows.Values.Select(r => r.View?.Overall ?? Signal.Warn), relLoading);
+            var archiveLoading = archiveError is null && archiveRows.Count < (archiveTotal ?? 1);
+            var archive = archiveError is not null ? Signal.Warn : OverviewHealth.Aggregate(archiveRows.Values.Select(r => r.View?.Overall ?? Signal.Warn), archiveLoading);
         }
         <div class="row">
             <div class="col-6 col-medium-3 u-sv3">
@@ -58,6 +61,28 @@
                     }
                 </section>
             </div>
+            @if (Launchpad.Enabled)
+            {
+                <div class="col-6 col-medium-3 u-sv3">
+                    <section class="p-card" aria-labelledby="archive-health">
+                        <h2 class="p-card__title p-heading--4" id="archive-health"><a href="ubuntu">Ubuntu packages</a></h2>
+                        <p><SignalChip Name="@(archiveLoading ? "Loading" : archive.ToString())" Level="@archive"
+                                       Detail="@(archiveError is not null ? "Manifests unavailable" : archiveLoading ? "Still loading" : "Worst series signal of supported packages")" /></p>
+                        @if (archiveError is not null)
+                        {
+                            <p class="u-no-margin--bottom">Manifests unavailable: @archiveError</p>
+                        }
+                        else
+                        {
+                            <p>@archiveRows.Count of @(archiveTotal?.ToString() ?? "?") packages loaded</p>
+                            <p class="u-no-margin--bottom">
+                                @archiveRows.Values.Count(r => r.View?.Overall == Signal.Fail) failing ·
+                                @archiveRows.Values.Count(r => (r.View?.Overall ?? Signal.Warn) == Signal.Warn) warning
+                            </p>
+                        }
+                    </section>
+                </div>
+            }
         </div>
 
         <div class="u-fixed-width">
@@ -171,9 +196,13 @@
 @code {
     record PipelineRow(PipelineRunView? View, string? Error, Signal Level);
     record SnapRow(SnapHealthView? View, string? Error);
+    record ArchiveRow(ArchivePackageView? View, string? Error);
 
     Dictionary<string, PipelineRow> pipelineRows = [];
     Dictionary<string, SnapRow> snapRows = [];
+    Dictionary<string, ArchiveRow> archiveRows = [];
+    int? archiveTotal;
+    string? archiveError;
 
     string Toolchain => Dashboard.Value.Toolchain;
 
@@ -190,8 +219,26 @@
             try { return (s.Name, Row: new SnapRow(await Snaps.GetHealthAsync(s, includeIssues: false), null)); }
             catch (Exception e) when (GitHubClient.IsSourceError(e)) { return (s.Name, Row: new SnapRow(null, e.Message)); }
         }));
+        var archive = LoadArchiveAsync();
         pipelineRows = (await pipelines).ToDictionary(x => x.Slug, x => x.Row);
         snapRows = (await snaps).ToDictionary(x => x.Name, x => x.Row);
+        await archive;
+    }
+
+    /// <summary>Supported (non-EOL) packages only: lag means nothing once upstream stops releasing.</summary>
+    async Task LoadArchiveAsync()
+    {
+        if (!Launchpad.Enabled) return;
+        UbuntuManifests m;
+        try { m = await Launchpad.GetManifestsAsync(); }
+        catch (Exception e) when (GitHubClient.IsSourceError(e)) { archiveError = e.Message; return; }
+        var active = m.Packages.Where(p => !p.Eol).ToList();
+        archiveTotal = active.Count;
+        archiveRows = (await Task.WhenAll(active.Select(async p =>
+        {
+            try { return (p.Source, Row: new ArchiveRow(await Launchpad.GetViewAsync(p, m.Series), null)); }
+            catch (Exception e) when (GitHubClient.IsSourceError(e)) { return (p.Source, Row: new ArchiveRow(null, e.Message)); }
+        }))).ToDictionary(x => x.Source, x => x.Row);
     }
 
     static string MatrixText(PipelineOptions p, PipelineRunView view)

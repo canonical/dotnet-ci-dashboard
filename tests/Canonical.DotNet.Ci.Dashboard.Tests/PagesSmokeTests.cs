@@ -30,6 +30,7 @@ public class DashboardFactory : WebApplicationFactory<Program>
             s.AddHttpClient<SnapService>().ConfigurePrimaryHttpMessageHandler(() => new FakeHandler(r));
             s.AddHttpClient("public").ConfigurePrimaryHttpMessageHandler(() => new FakeHandler(r));
             s.AddSingleton(Fixture.Ubuntu);
+            s.AddSingleton(Fixture.Clock);
             if (Options is { } o) s.PostConfigure(o);
         });
     }
@@ -38,8 +39,16 @@ public class DashboardFactory : WebApplicationFactory<Program>
     {
         var path = request.RequestUri!.AbsolutePath;
         var jobs = Regex.Match(path, @"/actions/runs/(\d+)/jobs$");
+        var source = Regex.Match(request.RequestUri.Query, "source_name=([^&]+)").Groups[1].Value;
+        var ppa = Regex.Match(path, @"^/devel/~dotnet/\+archive/ubuntu/([^/]+)$");
+        var manifest = Regex.Match(path, @"/Manifests/([a-z]+)\.json$");
         var file =
-            path.EndsWith("/workflows/dotnet-packages-daily.yml/runs") ? "packages-runs.json"
+            path == "/devel/ubuntu/+archive/primary" ? $"lp-{source}-published.json"
+            : ppa.Success ? $"lp-{ppa.Groups[1].Value}-{source}.json"
+            : path.StartsWith("/devel/ubuntu/+source/") ? "lp-dotnet10-bugs.json"
+            : path == "/repos/canonical/dotnet-release-file-generator/contents/src/ReleasesFileGenerator.Console/Manifests" ? "gh-manifests-list.json"
+            : manifest.Success ? $"manifest-{manifest.Groups[1].Value}.json"
+            : path.EndsWith("/workflows/dotnet-packages-daily.yml/runs") ? "packages-runs.json"
             : path.EndsWith("/workflows/dotnet-daily.yml/runs") ? "vmr-runs.json"
             : path.EndsWith("/workflows/generate-releases-file.yaml/runs") ? "release-file-generator-runs.json"
             : path.EndsWith("/runs/25355560842/jobs") ? "vmr-jobs.json"
@@ -61,8 +70,9 @@ public class DashboardFactory : WebApplicationFactory<Program>
             : path.EndsWith("/releases") ? "netcoredbg-releases.json"
             : path.EndsWith("/commits") ? "netcoredbg-commits.json"
             : null;
-        return file is not null && File.Exists(Fixture.Path(file))
-            ? FakeHandler.Json(Fixture.Text(file))
+        return file is not null && File.Exists(Fixture.Path(file)) ? FakeHandler.Json(Fixture.Text(file))
+            // A Launchpad archive without that source answers an empty collection, not 404.
+            : path.StartsWith("/devel/ubuntu/+archive/") || ppa.Success ? FakeHandler.Json("""{"entries":[],"total_size":0}""")
             : FakeHandler.Json("""{"message":"Not Found"}""", HttpStatusCode.NotFound);
     }
 }
@@ -91,6 +101,7 @@ public class PagesSmokeTests : IClassFixture<DashboardFactory>
     [InlineData("/snaps/netcoredbg")]
     [InlineData("/snaps/powershell")]
     [InlineData("/snaps/content")]
+    [InlineData("/ubuntu")]
     public async Task Pages_render_with_vanilla_and_status_labels(string url)
     {
         var r = await factory.CreateClient().GetAsync(url);
@@ -214,6 +225,55 @@ public class PagesSmokeTests : IClassFixture<DashboardFactory>
         Assert.Contains("href=\"pipelines/packages\" aria-current=\"false\"", page);
     }
 
+    /// <summary>The cells of the row whose package cell is <paramref name="source"/>: package, then one per column.</summary>
+    static string[] Cells(string html, string source)
+    {
+        var row = html[html.IndexOf($"<strong>{source}</strong>")..];
+        return Regex.Split(row[..row.IndexOf("</tr>")], "<td");
+    }
+
+    [Fact]
+    public async Task Ubuntu_page_shows_supported_and_eol_tables()
+    {
+        var html = await factory.CreateClient().GetStringAsync("/ubuntu");
+        // Columns: tenacious, stonking, resolute, noble, jammy (newest first); supported rows add Upstream before them.
+        var dotnet11 = Cells(html, "dotnet11");
+        var dotnet10 = Cells(html, "dotnet10");
+        var dotnet8 = Cells(html, "dotnet8");
+
+        Assert.Contains("<th>tenacious</th><th>stonking</th><th>resolute</th><th>noble</th><th>jammy</th>", html);
+        Assert.DoesNotContain("<th>questing</th>", html); // EOL 2026-07-09, and no manifest
+        // Same grid in both tables: package, Upstream/EOL date, one equal column per series.
+        Assert.Equal(2, Regex.Matches(html, "<colgroup><col class=\"archive-col--package\"><col class=\"archive-col--meta\">(<col>){5}</colgroup>").Count);
+        Assert.Contains("title=\"11.0.101-11.0.1-0ubuntu1~22.04.1~ppa1\" aria-label=\"11.0.101-11.0.1-0ubuntu1~22.04.1~ppa1\"><code>11.0.1</code>", dotnet11[6]);
+        Assert.Contains("aria-hidden=\"true\">B</sup><span class=\"u-off-screen\"> (~dotnet/backports PPA)</span>", dotnet11[6]);
+        Assert.Contains("title=\"11.0.101-11.0.1-0ubuntu1~26.10.1\"", dotnet11[3]); // stonking: primary archive
+        Assert.DoesNotContain("</sup>", dotnet11[3]);
+        Assert.Contains("href=\"https://github.com/dotnet/core/blob/main/release-notes/11.0/11.0.0/11.0.0.md\"", dotnet11[1]);
+        Assert.Contains("title=\"10.0.116-10.0.16-0ubuntu1~24.04.1\"", dotnet10[5]); // Security beats the older Updates
+        Assert.Contains("title=\"10.0.115-10.0.15-0ubuntu1\" aria-label=\"10.0.115-10.0.15-0ubuntu1\"><code>10.0.15</code>", dotnet10[2]); // tenacious Release
+        Assert.Matches("<span class=\"p-status-label--positive\">\\s*Up to date\\s*</span>", dotnet10[5]); // OK is a label like the problems
+        Assert.DoesNotContain("p-icon--success", html);
+        Assert.Contains("<a class=\"u-text--muted\" href=\"https://bugs.launchpad.net/ubuntu/&#x2B;source/dotnet10\"><small>2 open bugs</small></a>", dotnet10[0]); // bugs sit under the name
+        Assert.Equal(7, dotnet10.Length); // package, Upstream, 5 series: no extra columns
+        Assert.Contains("href=\"https://launchpad.net/~dotnet/&#x2B;archive/ubuntu/backports/&#x2B;packages?field.name_filter=dotnet10\"", dotnet10[6]); // Blazor encodes +
+        Assert.Contains("href=\"https://launchpad.net/ubuntu/&#x2B;source/dotnet10\"", dotnet10[5]);
+        Assert.DoesNotContain("—", html[html.IndexOf("<table")..]);
+
+        var eol = html[html.IndexOf(">Out of support</h2>")..];
+        Assert.Contains("<strong>dotnet8</strong>", eol);
+        Assert.DoesNotContain("<strong>dotnet10</strong>", eol);
+        Assert.Contains("2026-11-10", dotnet8[1]);
+        Assert.Contains("title=\"8.0.134-8.0.34-0ubuntu1~22.04.1\"", dotnet8[6]);
+        Assert.Equal(7, dotnet8.Length); // same grid as Supported
+        Assert.DoesNotContain("open bug", dotnet8[0]);
+        Assert.Contains("title=\"Not shipped for tenacious\"><span class=\"u-off-screen\">Not shipped for tenacious</span>", dotnet8[2]);
+        Assert.DoesNotContain("p-status-label", eol); // no signals for EOL rows
+        Assert.DoesNotContain("p-notification--negative", html);
+        Assert.Contains("href=\"ubuntu\" aria-current=\"page\"", html);
+        Assert.Contains(">Ubuntu packages</span>", html[html.IndexOf("href=\"ubuntu\" aria-current=\"page\"")..]);
+    }
+
     [Fact]
     public async Task Stageless_pipeline_shows_runs_without_matrix_ui()
     {
@@ -260,6 +320,8 @@ public class PagesSmokeTests : IClassFixture<DashboardFactory>
         Assert.Contains("3 of 3 pipelines loaded", html);
         Assert.Contains(">Release health</h2>", html);
         Assert.Contains("5 of 5 snaps loaded", html);
+        Assert.Contains(">Ubuntu packages</a></h2>", html);
+        Assert.Contains("2 of 2 packages loaded", html);
         Assert.Contains("aria-label=\"Automation\"", html);
         Assert.Contains("aria-label=\"Published releases\"", html);
 
@@ -467,6 +529,100 @@ public class FailureTests
         Assert.Contains("#42", latest);
         Assert.Contains("href=\"pipelines/release-file-generator?run=26100000002\">#42</a>", history);
         Assert.Contains("href=\"pipelines/release-file-generator?run=26100000001\" aria-current=\"true\"", older);
+    }
+
+    [Fact]
+    public void Archive_regex_without_v_group_fails_fast_at_startup()
+    {
+        using var factory = new DashboardFactory { Settings = new() { ["Dashboard:Archive:VersionRegex"] = "^(\\d+)" } };
+
+        var e = Assert.Throws<OptionsValidationException>(() => factory.CreateClient());
+        Assert.Contains("Dashboard:Archive:VersionRegex must have a named group 'v'", e.Message);
+    }
+
+    [Fact]
+    public async Task Unparsed_archive_version_shows_its_leading_part()
+    {
+        using var factory = new DashboardFactory { Settings = new() { ["Dashboard:Archive:VersionRegex"] = "^(?<v>nomatch)" } };
+
+        var html = await factory.CreateClient().GetStringAsync("/ubuntu");
+        Assert.Contains("title=\"10.0.116-10.0.16-0ubuntu1~24.04.1\" aria-label=\"10.0.116-10.0.16-0ubuntu1~24.04.1\"><code>10.0.116</code>", html);
+    }
+
+    [Fact]
+    public async Task Ubuntu_page_is_404_and_hidden_without_archive_config()
+    {
+        using var factory = new DashboardFactory { Options = o => o.Archive = null };
+        var client = factory.CreateClient();
+
+        Assert.Equal(HttpStatusCode.NotFound, (await client.GetAsync("/ubuntu")).StatusCode);
+        var root = await client.GetStringAsync("/");
+        Assert.DoesNotContain("href=\"ubuntu\"", root);
+        Assert.DoesNotContain("archive-health", root);
+    }
+
+    [Fact]
+    public void Archive_without_manifest_repository_fails_fast_at_startup()
+    {
+        using var factory = new DashboardFactory { Settings = new() { ["Dashboard:Archive:ManifestsRepository"] = "" } };
+
+        var e = Assert.Throws<OptionsValidationException>(() => factory.CreateClient());
+        Assert.Contains("Dashboard:Archive needs ManifestsRepository (owner/repo) and ManifestsPath", e.Message);
+    }
+
+    [Fact]
+    public async Task Archive_launchpad_500_only_breaks_that_row()
+    {
+        using var factory = new DashboardFactory { Respond = r => r.RequestUri!.Query.Contains("source_name=dotnet10&")
+            ? FakeHandler.Json("""{"message":"boom"}""", HttpStatusCode.InternalServerError)
+            : DashboardFactory.FromFixtures(r) };
+        var client = factory.CreateClient();
+
+        var html = await client.GetStringAsync("/ubuntu");
+        string Row(string s) { var r = html[html.IndexOf($"<strong>{s}</strong>")..]; return r[..r.IndexOf("</tr>")]; }
+
+        Assert.Single(Regex.Matches(html, "p-notification--negative"));
+        Assert.Contains("Launchpad returned 500 for dotnet10", Row("dotnet10"));
+        Assert.DoesNotContain("p-notification", Row("dotnet11"));
+        var root = await client.GetStringAsync("/");
+        var card = root[root.IndexOf("id=\"archive-health\"")..];
+        card = card[..card.IndexOf("</section>")];
+        Assert.Contains("2 of 2 packages loaded", card);
+        Assert.Matches(@"0 failing ·\s+1 warning", card); // the unavailable row counts as a warning, not a failure
+    }
+
+    [Fact]
+    public async Task Archive_bug_count_500_shows_a_notice_for_that_row()
+    {
+        using var factory = new DashboardFactory { Respond = r => r.RequestUri!.AbsolutePath == "/devel/ubuntu/+source/dotnet11"
+            ? FakeHandler.Json("""{"message":"boom"}""", HttpStatusCode.InternalServerError)
+            : DashboardFactory.FromFixtures(r) };
+
+        var html = await factory.CreateClient().GetStringAsync("/ubuntu");
+        var row = html[html.IndexOf("<strong>dotnet11</strong>")..];
+
+        Assert.Single(Regex.Matches(html, "p-notification--negative"));
+        Assert.Contains("Launchpad returned 500 for dotnet11 bugs.", row[..row.IndexOf("</tr>")]);
+    }
+
+    [Fact]
+    public async Task Manifest_list_500_shows_one_page_notice()
+    {
+        using var factory = new DashboardFactory { Respond = r => r.RequestUri!.AbsolutePath.EndsWith("/contents/src/ReleasesFileGenerator.Console/Manifests")
+            ? FakeHandler.Json("""{"message":"boom"}""", HttpStatusCode.InternalServerError)
+            : DashboardFactory.FromFixtures(r) };
+        var client = factory.CreateClient();
+
+        var html = await client.GetStringAsync("/ubuntu");
+        Assert.Single(Regex.Matches(html, "p-notification--negative"));
+        Assert.Contains("Release manifests unavailable", html);
+        Assert.DoesNotContain("<table", html);
+
+        var root = await client.GetStringAsync("/");
+        var card = root[root.IndexOf("id=\"archive-health\"")..];
+        card = card[..card.IndexOf("</section>")];
+        Assert.Contains("p-chip--caution", card);
+        Assert.Contains("Manifests unavailable", card);
     }
 
     [Fact]

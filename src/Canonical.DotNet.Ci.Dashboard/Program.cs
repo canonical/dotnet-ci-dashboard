@@ -29,9 +29,10 @@ builder.Services.AddHttpClient<SnapService>(c =>
     c.DefaultRequestHeaders.UserAgent.ParseAdd("canonical-dotnet-ci-dashboard"); // the store rejects requests without one
     c.DefaultRequestHeaders.Add("Snap-Device-Series", "16");
 });
-// aka.ms buildinfo and builds.dotnet.microsoft.com: no Snap Store headers.
+// aka.ms buildinfo, builds.dotnet.microsoft.com and Launchpad: no Snap Store headers.
 builder.Services.AddHttpClient("public", c => c.DefaultRequestHeaders.UserAgent.ParseAdd("canonical-dotnet-ci-dashboard"));
 builder.Services.AddScoped<PipelineService>();
+builder.Services.AddScoped<LaunchpadService>();
 builder.Services.AddHostedService<WarmupService>();
 
 // Behind the ingress: trust X-Forwarded-* from any proxy (restrict KnownProxies when deploying).
@@ -47,7 +48,7 @@ var app = builder.Build();
 if (string.IsNullOrEmpty(token))
     app.Logger.LogWarning("GitHub__Token is not set: GitHub API calls are limited to 60/hour");
 if (!app.Services.GetRequiredService<UbuntuReleases>().Available)
-    app.Logger.LogWarning("{Path} not found (install distro-info-data): releases stay numeric and VMR artifacts will not match", UbuntuReleases.DefaultPath);
+    app.Logger.LogWarning("{Path} not found (install distro-info-data): releases stay numeric, VMR artifacts will not match and /ubuntu shows every manifest series", UbuntuReleases.DefaultPath);
 
 app.UseForwardedHeaders();
 // Hosts: Vanilla CSS, its fonts and images (assets.ubuntu.com) and Plotly (history.js). Inline styles come from Plotly and Blazor.
