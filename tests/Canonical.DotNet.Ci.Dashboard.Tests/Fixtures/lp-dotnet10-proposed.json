@@ -1,0 +1,35 @@
+{
+  "start": 0,
+  "total_size": 1,
+  "entries": [
+    {
+      "self_link": "https://api.launchpad.net/devel/ubuntu/+archive/primary/+sourcepub/19040000",
+      "resource_type_link": "https://api.launchpad.net/devel/#source_package_publishing_history",
+      "display_name": "dotnet10 10.0.116-10.0.16-0ubuntu2~24.04.1 in noble",
+      "component_name": "main",
+      "section_name": "devel",
+      "status": "Published",
+      "distro_series_link": "https://api.launchpad.net/devel/ubuntu/noble",
+      "date_published": "2026-12-06T10:00:00.000000+00:00",
+      "scheduled_deletion_date": null,
+      "pocket": "Proposed",
+      "archive_link": "https://api.launchpad.net/devel/ubuntu/+archive/primary",
+      "copied_from_archive_link": null,
+      "date_superseded": null,
+      "date_created": "2026-12-06T09:50:00.000000+00:00",
+      "date_made_pending": null,
+      "date_removed": null,
+      "removed_by_link": null,
+      "removal_comment": null,
+      "source_package_name": "dotnet10",
+      "source_package_version": "10.0.116-10.0.16-0ubuntu2~24.04.1",
+      "package_creator_link": "https://api.launchpad.net/devel/~rinconjr",
+      "package_maintainer_link": "https://api.launchpad.net/devel/~ubuntu-devel-discuss-lists",
+      "package_signer_link": "https://api.launchpad.net/devel/~rinconjr",
+      "creator_link": "https://api.launchpad.net/devel/~iconstantin",
+      "sponsor_link": null,
+      "packageupload_link": null,
+      "http_etag": "\"hand-edited\""
+    }
+  ]
+}

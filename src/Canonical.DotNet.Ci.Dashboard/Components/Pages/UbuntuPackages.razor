@@ -1,0 +1,222 @@
+@page "/ubuntu"
+@attribute [StreamRendering]
+@inject LaunchpadService Launchpad
+@inject NavigationManager Nav
+@inject IOptions<DashboardOptions> Dashboard
+@using System.Text.RegularExpressions
+
+<PageTitle>Ubuntu packages · @Dashboard.Value.Toolchain CI</PageTitle>
+
+<div class="p-panel">
+    <div class="p-panel__header is-sticky">
+        <h1 class="p-panel__title">Ubuntu packages</h1>
+    </div>
+    <div class="p-panel__content">
+        <div class="u-fixed-width">
+            <p class="u-text--muted">
+                Per supported series, the archive the release-file-generator manifests name (Ubuntu or the ~dotnet PPAs):
+                highest version in Release, Updates or Security, against Microsoft's latest release.
+                Behind for over @ArchiveHealth.LagFailDays days fails; in -proposed for over @ArchiveHealth.ProposedWarnDays days warns.
+            </p>
+        </div>
+        @if (error is not null)
+        {
+            <div class="u-fixed-width"><ErrorNotice Title="Release manifests unavailable" Message="@error" /></div>
+        }
+        else if (manifests is null)
+        {
+            <div class="u-fixed-width"><p><i class="p-icon--spinner u-animation--spin"></i> Loading…</p></div>
+        }
+        else
+        {
+            <div class="u-fixed-width">
+                <ul class="p-list archive-legend" aria-label="Legend">
+                    <li class="p-list__item"><code>version</code> – links to its Launchpad archive</li>
+                    @foreach (var a in LaunchpadService.ArchivePaths.Keys.Where(a => a != "ubuntu"))
+                    {
+                        <li class="p-list__item"><sup>@Marker(a)</sup> – version is in the <a href="https://launchpad.net/@LaunchpadService.ArchivePaths[a]">~dotnet/@a</a> PPA</li>
+                    }
+                    <li class="p-list__item"><SignalChip Name="-proposed" Level="Signal.Info" Detail="newer version in -proposed" /> – links to the <a href="https://ubuntu-archive-team.ubuntu.com/proposed-migration/update_excuses.html">migration excuses</a></li>
+                    <li class="p-list__item">empty cell – not shipped for that series</li>
+                </ul>
+            </div>
+            <div class="u-fixed-width matrix archive-matrix">
+                <h2 class="p-heading--4">Supported</h2>
+                <table aria-label="Supported Ubuntu packages">
+                    @Columns
+                    <thead>
+                        <tr>
+                            <th>Package</th><th>Upstream</th>
+                            @foreach (var s in Series) { <th>@s</th> }
+                        </tr>
+                    </thead>
+                    <tbody>
+                        @foreach (var p in manifests.Packages.Where(p => !p.Eol))
+                        {
+                            <tr>
+                                <td>@Name(p)</td>
+                                @if (RowStatus(p, Series.Count + 1) is { } status)
+                                {
+                                    @status
+                                }
+                                else
+                                {
+                                    var v = rows[p.Source].View!;
+                                    <td>
+                                        @if (v.Upstream?.LatestRelease is { } latest)
+                                        {
+                                            <a href="@v.Upstream.ReleaseNotesUrl" aria-label="@($".NET {latest} release notes")">@latest</a>
+                                            <br /><span class="u-text--muted">@v.Upstream.LatestReleaseDate?.ToString("yyyy-MM-dd")</span>
+                                        }
+                                        else
+                                        {
+                                            <span class="u-text--muted">Not in Microsoft's index</span>
+                                        }
+                                    </td>
+                                    @foreach (var s in Series)
+                                    {
+                                        var c = v.Series.FirstOrDefault(x => x.Series == s);
+                                        @if (c is null)
+                                        {
+                                            @NotShipped(s)
+                                        }
+                                        else
+                                        {
+                                            <td title="@c.Detail">
+                                                @if (c.Current is { } cur)
+                                                {
+                                                    <div>@Version(p.Source, c.Archive, cur.Version)</div>
+                                                }
+                                                <StatusLabel Outcome="@Outcome(c.Level)" Text="@c.Label" />@if (c.Current is null) { @Mark(c.Archive) }
+                                                @if (c.Proposed is { } pr)
+                                                {
+                                                    RenderFragment chip = @<SignalChip Name="@($"-proposed {c.ProposedDays}d")" Level="@(c.ProposedDays > ArchiveHealth.ProposedWarnDays ? Signal.Warn : Signal.Info)"
+                                                                Detail="@($"{pr.Version} in -proposed for {c.ProposedDays} days")" />;
+                                                    @if (c.Archive == "ubuntu")
+                                                    {
+                                                        <a href="https://ubuntu-archive-team.ubuntu.com/proposed-migration/update_excuses.html#@p.Source">@chip</a>
+                                                    }
+                                                    else
+                                                    {
+                                                        @chip
+                                                    }
+                                                }
+                                            </td>
+                                        }
+                                    }
+                                }
+                            </tr>
+                        }
+                    </tbody>
+                </table>
+            </div>
+            <div class="u-fixed-width matrix archive-matrix">
+                <h2 class="p-heading--4">Out of support</h2>
+                <p class="u-text--muted">Microsoft no longer supports these .NET versions; their packages are still published and get no updates.</p>
+                <table aria-label="Out-of-support Ubuntu packages">
+                    @Columns
+                    <thead>
+                        <tr>
+                            <th>Package</th><th>EOL date</th>
+                            @foreach (var s in Series) { <th>@s</th> }
+                        </tr>
+                    </thead>
+                    <tbody>
+                        @foreach (var p in manifests.Packages.Where(p => p.Eol))
+                        {
+                            <tr>
+                                <td>@Name(p)</td>
+                                <td>@(p.EolDate ?? "Unknown")</td>
+                                @if (RowStatus(p, Series.Count) is { } status)
+                                {
+                                    @status
+                                }
+                                else
+                                {
+                                    foreach (var s in Series)
+                                    {
+                                        var c = rows[p.Source].View!.Series.FirstOrDefault(x => x.Series == s);
+                                        @if (c is null)
+                                        {
+                                            @NotShipped(s)
+                                        }
+                                        else if (c.Current is null)
+                                        {
+                                            <td title="@c.Detail"><span class="u-text--muted">@c.Label</span>@Mark(c.Archive)</td>
+                                        }
+                                        else
+                                        {
+                                            <td>@Version(p.Source, c.Archive, c.Current.Version)</td>
+                                        }
+                                    }
+                                }
+                            </tr>
+                        }
+                    </tbody>
+                </table>
+            </div>
+        }
+    </div>
+</div>
+
+@code {
+    record Row(ArchivePackageView? View, string? Error);
+
+    UbuntuManifests? manifests;
+    string? error;
+    Dictionary<string, Row> rows = [];
+
+    IReadOnlyList<string> Series => manifests!.Series;
+
+    protected override async Task OnInitializedAsync()
+    {
+        if (!Launchpad.Enabled)
+        {
+            Nav.NotFound();
+            return;
+        }
+        try { manifests = await Launchpad.GetManifestsAsync(); }
+        catch (Exception e) when (GitHubClient.IsSourceError(e)) { error = e.Message; return; }
+        // Each row loads independently: one failing package only affects its own row.
+        rows = (await Task.WhenAll(manifests.Packages.Select(async p =>
+        {
+            try { return (p.Source, Row: new Row(await Launchpad.GetViewAsync(p, Series), null)); }
+            catch (Exception e) when (GitHubClient.IsSourceError(e)) { return (p.Source, Row: new Row(null, e.Message)); }
+        }))).ToDictionary(x => x.Source, x => x.Row);
+    }
+
+    /// <summary>Loading or error cells spanning the data columns; null once the row's view is there.</summary>
+    RenderFragment? RowStatus(UbuntuPackage p, int span) =>
+        !rows.TryGetValue(p.Source, out var row) ? @<td colspan="@span"><i class="p-icon--spinner u-animation--spin"></i> Loading…</td>
+        : row.Error is not null ? @<td colspan="@span"><ErrorNotice Message="@row.Error" /></td>
+        : null;
+
+    /// <summary>Both tables share this so their series columns line up: fixed leading widths, series split the rest equally.</summary>
+    RenderFragment Columns => @<colgroup><col class="archive-col--package" /><col class="archive-col--meta" />@foreach (var _ in Series) { <col /> }</colgroup>;
+
+    /// <summary>The package link, with its open bug count (supported packages only) underneath.</summary>
+    RenderFragment Name(UbuntuPackage p) =>
+        @<text><a href="https://launchpad.net/ubuntu/+source/@p.Source" aria-label="@($"{p.Source} on Launchpad")"><strong>@p.Source</strong></a>@if (rows.GetValueOrDefault(p.Source)?.View?.OpenBugs is { } bugs) { <br /><a class="u-text--muted" href="https://bugs.launchpad.net/ubuntu/+source/@p.Source"><small>@bugs open bug@(bugs == 1 ? "" : "s")</small></a> }</text>;
+
+    static RenderFragment NotShipped(string series) =>
+        @<td title="@($"Not shipped for {series}")"><span class="u-off-screen">Not shipped for @series</span></td>;
+
+    static string Marker(string archive) => archive[..1].ToUpperInvariant();
+
+    /// <summary>The upstream (VersionRegex v) part, as compared with the Upstream column, else the part before the first - (pre-.NET 8 packaging, 7.0.119-0ubuntu1);
+    /// the full Debian version is the tooltip and accessible name.</summary>
+    RenderFragment Version(string source, string archive, string version) =>
+        @<text><a href="@LaunchpadService.WebUrl(archive, source)" title="@version" aria-label="@version"><code>@(Regex.Match(version, Dashboard.Value.Archive!.VersionRegex).Groups["v"] is { Success: true } g ? g.Value : version.Split('-')[0])</code></a>@Mark(archive)</text>;
+
+    /// <summary>The PPA marker (nothing for the primary archive), spelled out for screen readers.</summary>
+    static RenderFragment Mark(string archive) =>
+        @<text>@if (archive != "ubuntu") { <sup title="@($"~dotnet/{archive} PPA")" aria-hidden="true">@Marker(archive)</sup><span class="u-off-screen"> (~dotnet/@archive PPA)</span> }</text>;
+
+    static string Outcome(Signal s) => s switch
+    {
+        Signal.Ok => "success",
+        Signal.Fail => "failure",
+        Signal.Warn => "cancelled",
+        _ => "skipped",
+    };
+}

@@ -1,3 +1,5 @@
+using Canonical.DotNet.Ci.Dashboard.Services;
+
 namespace Canonical.DotNet.Ci.Dashboard.Models;
 
 public record StageResult(
@@ -57,3 +59,21 @@ public record ContentVersion(string Version, bool Supported, string? SupportPhas
 /// <summary>Everything the content snaps pages show. Runs: newest run of each version's workflow, any event, as on GitHub.</summary>
 public record ContentView(
     IReadOnlyList<ContentVersion> Versions, IReadOnlyDictionary<string, SnapStoreView?> Store, IReadOnlyDictionary<string, WorkflowRun> Runs);
+
+/// <summary>A .NET source package from the release manifests; ArchiveBySeries maps codename to "ubuntu", "backports" or "previews". Eol when every manifest says eol.</summary>
+public record UbuntuPackage(string Source, string Channel, bool Eol, string? EolDate, IReadOnlyDictionary<string, string> ArchiveBySeries);
+
+public record UbuntuManifests(IReadOnlyList<string> Series, IReadOnlyList<UbuntuPackage> Packages);
+
+/// <summary>A source package publication; Archive is the manifest name, Series the codename, Pocket "Release", "Updates", "Security" or "Proposed".</summary>
+public record ArchivePublication(string Archive, string Series, string Pocket, string Version, DateTimeOffset Published);
+
+/// <summary>One series of a package in its manifest archive: the highest released version, the newest -proposed upload and how they compare with upstream.</summary>
+public record ArchiveSeriesView(
+    string Series, string Archive, ArchivePublication? Current, ArchivePublication? Proposed, int? ProposedDays, int? LagDays, Signal Level, string Label, string Detail);
+
+/// <summary>Upstream is null when the releases index has no such channel; OpenBugs is null for EOL packages.</summary>
+public record ArchivePackageView(UbuntuPackage Package, DotNetChannel? Upstream, int? OpenBugs, IReadOnlyList<ArchiveSeriesView> Series)
+{
+    public Signal Overall => Series.Select(s => s.Level).DefaultIfEmpty(Signal.Info).Max();
+}

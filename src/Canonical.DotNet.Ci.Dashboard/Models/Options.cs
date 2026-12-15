@@ -10,6 +10,7 @@ public record DashboardOptions
     public List<PipelineOptions> Pipelines { get; set; } = [];
     public List<SnapOptions> Snaps { get; set; } = [];
     public ContentSnapsOptions? ContentSnaps { get; set; }
+    public ArchiveOptions? Archive { get; set; }
     public int HistoryRuns { get; set; } = 20;
     /// <summary>Minutes between background loads of the overview data, under the 5-minute cache TTL; 0 disables.</summary>
     public int WarmupMinutes { get; set; } = 4;
@@ -81,6 +82,16 @@ public record ContentKind
     public string Description { get; set; } = "";
 }
 
+/// <summary>Where the per-series release manifests live (one <c>{codename}.json</c> per series) and how to read Ubuntu versions.</summary>
+public record ArchiveOptions
+{
+    /// <summary>"owner/repo", e.g. "canonical/dotnet-release-file-generator".</summary>
+    public string ManifestsRepository { get; set; } = "";
+    public string ManifestsPath { get; set; } = "";
+    /// <summary>Regex with a named group <c>v</c> capturing the upstream version from the Ubuntu version.</summary>
+    public string VersionRegex { get; set; } = "";
+}
+
 public class DashboardOptionsValidator : IValidateOptions<DashboardOptions>
 {
     public ValidateOptionsResult Validate(string? name, DashboardOptions o)
@@ -127,6 +138,20 @@ public class DashboardOptionsValidator : IValidateOptions<DashboardOptions>
         {
             if (string.IsNullOrWhiteSpace(c.Repository) || c.Kinds.Count == 0)
                 errors.Add("Dashboard:ContentSnaps needs Repository and Kinds.");
+        }
+        if (o.Archive is { } a)
+        {
+            if (!Regex.IsMatch(a.ManifestsRepository, @"^[\w.-]+/[\w.-]+$") || string.IsNullOrWhiteSpace(a.ManifestsPath))
+                errors.Add("Dashboard:Archive needs ManifestsRepository (owner/repo) and ManifestsPath.");
+            try
+            {
+                if (!new Regex(a.VersionRegex).GetGroupNames().Contains("v"))
+                    errors.Add("Dashboard:Archive:VersionRegex must have a named group 'v'.");
+            }
+            catch (ArgumentException e)
+            {
+                errors.Add($"Dashboard:Archive: invalid VersionRegex: {e.Message}");
+            }
         }
         return errors.Count == 0 ? ValidateOptionsResult.Success : ValidateOptionsResult.Fail(errors);
     }

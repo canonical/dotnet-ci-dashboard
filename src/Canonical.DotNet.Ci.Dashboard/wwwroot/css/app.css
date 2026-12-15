@@ -48,6 +48,30 @@ h1:focus {
   white-space: normal;
 }
 
+/* Both archive tables share one fixed grid so their series columns line up. */
+.archive-matrix table {
+  table-layout: fixed;
+  width: 100%;
+}
+
+.archive-col--package {
+  width: 9rem;
+}
+
+.archive-col--meta {
+  width: 8rem;
+}
+
+/* An unparsed (full Debian) version still wraps instead of overflowing. */
+.archive-matrix code {
+  overflow-wrap: anywhere;
+}
+
+/* Keeps the legend's sample chip from adding a gap under its line. */
+.archive-legend [class*="p-chip"] {
+  margin-bottom: 0;
+}
+
 .stage-line {
   margin-bottom: 0.25rem;
 }

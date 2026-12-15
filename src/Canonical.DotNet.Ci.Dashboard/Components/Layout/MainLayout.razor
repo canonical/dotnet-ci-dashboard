@@ -2,6 +2,7 @@
 @inject NavigationManager Nav
 @inject PipelineService Pipelines
 @inject SnapService Snaps
+@inject LaunchpadService Launchpad
 @inject IOptions<DashboardOptions> Dashboard
 
 <div class="l-application" role="presentation">
@@ -36,6 +37,10 @@
                     <div class="p-side-navigation">
                         <ul class="p-side-navigation__list">
                             <NavItem Href="./" Label="Overview" Current="@(Path == "")" />
+                            @if (Launchpad.Enabled)
+                            {
+                                <NavItem Href="ubuntu" Label="Ubuntu packages" Current="@(Path == "ubuntu")" />
+                            }
                         </ul>
                         <h3 class="p-side-navigation__heading">Pipelines</h3>
                         <ul class="p-side-navigation__list">
@@ -74,7 +79,7 @@
         <aside class="l-status">
             <div class="u-fixed-width">
                 <p class="u-no-margin--bottom u-text--muted">
-                    Data from GitHub Actions and the Snap Store · cached up to 5 min ·
+                    Data from GitHub Actions, the Snap Store and Launchpad · cached up to 5 min (Launchpad 1 hour) ·
                     <a href="https://github.com/canonical/dotnet-ci-dashboard">Source</a>
                 </p>
             </div>
