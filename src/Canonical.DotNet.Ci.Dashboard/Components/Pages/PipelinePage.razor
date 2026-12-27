@@ -22,7 +22,25 @@
         </div>
         <div class="p-panel__content">
             <div class="u-fixed-width">
+                <p>The latest run of this automated build, for maintainers: which parts passed or failed, with links to the logs.</p>
                 <p class="u-text--muted">@pipeline.Description <code>@pipeline.Repository</code> · <code>@pipeline.Workflow</code></p>
+                <SignalHelp>
+                    <li class="p-list__item"><StatusLabel Outcome="success" /> The run@(pipeline.Stages.Count > 0 ? " or stage" : "") succeeded.</li>
+                    <li class="p-list__item"><StatusLabel Outcome="failure" /> It failed: open its logs.</li>
+                    @if (pipeline.Stages.Count > 0)
+                    {
+                        <li class="p-list__item"><StatusLabel Outcome="blocked" /> The stage failed at a step that needs an earlier stage's output, so the earlier stage is the one to fix.</li>
+                    }
+                    <li class="p-list__item"><StatusLabel Outcome="cancelled" /> It was cancelled before finishing.</li>
+                    <li class="p-list__item"><StatusLabel Outcome="skipped" /> It did not need to run.</li>
+                    <li class="p-list__item"><StatusLabel Outcome="in_progress" /> or <StatusLabel Outcome="in_progress" Status="queued" /> It has not finished yet.</li>
+                    @if (pipeline.Stages.Count > 0)
+                    {
+                        <li class="p-list__item"><span class="u-text--muted">—</span> The stage has no job for that @Dashboard.Value.Toolchain version and Ubuntu release. "N attempts" opens the earlier attempts of a re-run cell.</li>
+                    }
+                    <li class="p-list__item"><span class="p-chip--caution"><span class="p-chip__value">Last run N days ago</span></span> The latest run is over 7 days old; this is not a failure.</li>
+                    <li class="p-list__item">The chips under the run summary are the recent runs with their GitHub result.</li>
+                </SignalHelp>
 
                 @if (error is not null)
                 {
@@ -30,7 +48,7 @@
                 }
                 else if (!loaded)
                 {
-                    <p><i class="p-icon--spinner u-animation--spin"></i> Loading run…</p>
+                    <p><i class="p-icon--spinner u-animation--spin" aria-hidden="true"></i> Loading run…</p>
                 }
                 else if (view is null)
                 {
@@ -153,7 +171,7 @@
                         <h2 class="p-panel__title">@Dashboard.Value.Toolchain @open.Version on @open.Release: attempts</h2>
                         <div class="p-panel__controls">
                             <a class="p-button--base u-no-margin--bottom has-icon" href="@RunHref(view.Run.Id)">
-                                <i class="p-icon--close"></i><span>Close</span>
+                                <i class="p-icon--close" aria-hidden="true"></i><span>Close</span>
                             </a>
                         </div>
                     </div>

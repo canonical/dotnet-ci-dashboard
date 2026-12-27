@@ -13,11 +13,22 @@
     </div>
     <div class="p-panel__content">
         <div class="u-fixed-width">
+            <p>Which @Dashboard.Value.Toolchain version you get from <code>apt</code> on each supported Ubuntu release, and whether it keeps up with upstream; for users and maintainers.</p>
             <p class="u-text--muted">
                 Per supported series, the archive the release-file-generator manifests name (Ubuntu or the ~dotnet PPAs):
                 highest version in Release, Updates or Security, against Microsoft's latest release.
-                Behind for over @ArchiveHealth.LagFailDays days fails; in -proposed for over @ArchiveHealth.ProposedWarnDays days warns.
             </p>
+            <SignalHelp>
+                <li class="p-list__item"><StatusLabel Outcome="success" Text="Up to date" /> The version is at or ahead of Microsoft's latest release.</li>
+                <li class="p-list__item"><StatusLabel Outcome="cancelled" Text="Behind N days" /> Behind upstream, whose latest release came out N days ago (up to @ArchiveHealth.LagFailDays days).</li>
+                <li class="p-list__item"><StatusLabel Outcome="failure" Text="Behind N days" /> Behind upstream for over @ArchiveHealth.LagFailDays days.</li>
+                <li class="p-list__item"><StatusLabel Outcome="skipped" Text="Not released" /> Cannot be compared: Not released (only in -proposed), No upstream (not in Microsoft's index), Unparsed (version not understood) or Unknown archive.</li>
+                <li class="p-list__item">
+                    <SignalChip Name="-proposed Nd" Level="Signal.Info" /> <SignalChip Name="-proposed Nd" Level="Signal.Warn" />
+                    The latest -proposed upload has been there for N days. Over @ArchiveHealth.ProposedWarnDays days the chip warns and the series becomes at least Warn (amber status label); a series that already fails stays Fail.
+                </li>
+                <li class="p-list__item">Out-of-support packages get no signals: they show the published version only.</li>
+            </SignalHelp>
         </div>
         @if (error is not null)
         {
@@ -25,7 +36,7 @@
         }
         else if (manifests is null)
         {
-            <div class="u-fixed-width"><p><i class="p-icon--spinner u-animation--spin"></i> Loading…</p></div>
+            <div class="u-fixed-width"><p><i class="p-icon--spinner u-animation--spin" aria-hidden="true"></i> Loading…</p></div>
         }
         else
         {
@@ -36,7 +47,7 @@
                     {
                         <li class="p-list__item"><sup>@Marker(a)</sup> – version is in the <a href="https://launchpad.net/@LaunchpadService.ArchivePaths[a]">~dotnet/@a</a> PPA</li>
                     }
-                    <li class="p-list__item"><SignalChip Name="-proposed" Level="Signal.Info" Detail="newer version in -proposed" /> – links to the <a href="https://ubuntu-archive-team.ubuntu.com/proposed-migration/update_excuses.html">migration excuses</a></li>
+                    <li class="p-list__item"><SignalChip Name="-proposed" Level="Signal.Info" Detail="version in -proposed" /> – links to the <a href="https://ubuntu-archive-team.ubuntu.com/proposed-migration/update_excuses.html">migration excuses</a></li>
                     <li class="p-list__item">empty cell – not shipped for that series</li>
                 </ul>
             </div>
@@ -187,7 +198,7 @@
 
     /// <summary>Loading or error cells spanning the data columns; null once the row's view is there.</summary>
     RenderFragment? RowStatus(UbuntuPackage p, int span) =>
-        !rows.TryGetValue(p.Source, out var row) ? @<td colspan="@span"><i class="p-icon--spinner u-animation--spin"></i> Loading…</td>
+        !rows.TryGetValue(p.Source, out var row) ? @<td colspan="@span"><i class="p-icon--spinner u-animation--spin" aria-hidden="true"></i> Loading…</td>
         : row.Error is not null ? @<td colspan="@span"><ErrorNotice Message="@row.Error" /></td>
         : null;
 

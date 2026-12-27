@@ -28,7 +28,7 @@ and the health of every Canonical .NET snap (NetCoreDbg, MSBuild Structured Log 
 | `/pipelines/{slug}?run={id}` | Same, for an older run |
 | `/pipelines/{slug}?run={id}&cell={version}-{codename}` | Side panel with every attempt of that cell |
 | `/pipelines/{slug}/history?runs=N` | Outcome grid and duration chart over the last N runs (default 20, max 50); a table of runs for run-only pipelines |
-| `/snaps` | One row per snap: stable/edge/other channels, last publish, upstream, health signals, open issues + PRs, links |
+| `/snaps` | One row per snap: stable/edge/other channels, last publish, upstream, health signals, open issues, links |
 | `/snaps/content` | The .NET content snaps (runtime, ASP.NET Core runtime, SDK) per .NET version: stable and edge versions and build status; EOL versions listed separately |
 | `/snaps/{name}` | Store summary and license, every channel with its architectures, upstream releases vs `latest/stable`, upstream commits vs `latest/edge` (when edge is versioned with a commit sha) |
 | `/snaps/{name}/history?workflow={id}&run={id}` | Snap repo workflow runs, one run expanded with jobs and steps |
@@ -73,7 +73,7 @@ dotnet user-secrets set "GitHub:Token" "github_pat_..." --project src/Canonical.
 
 The overview makes one run-list call per pipeline (plus jobs and artifacts for matrix
 pipelines) and two per snap. The `/snaps` page alone makes about three GitHub calls per snap (latest runs, upstream
-releases, repo issue count) plus two for the content snaps repo, cached for 5 minutes
+releases, issue count search) plus two for the content snaps repo, cached for 5 minutes
 (issue counts for 24 hours). That fits easily in an authenticated budget, not in the
 anonymous one. When the limit is hit, each row shows its own error notice.
 
@@ -214,8 +214,10 @@ Thresholds are constants in `Services/SnapHealth.cs`.
 | Freshness | Last publish on any channel: up to 90 days green, up to 180 days amber, older red |
 
 If the upstream releases or the issue count cannot be read, the row gets an amber
-signal saying so instead of an error. "Issues + PRs" is GitHub's `open_issues_count`,
-which includes pull requests. The content snaps row uses Build over the supported
+signal saying so instead of an error. "Open issues" comes from the search API
+(`is:issue is:open`, cached 24 hours, one search call per snap; search allows 30 requests
+per minute with a token). If search fails it falls back to GitHub's `open_issues_count`,
+shown as "issues + PRs" because it includes pull requests. The content snaps row uses Build over the supported
 versions' workflows and Freshness of the stalest supported snap.
 
 ## Reusing for another toolchain

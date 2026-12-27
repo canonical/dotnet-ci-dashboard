@@ -45,7 +45,13 @@ public record StreamView(SnapStream Stream, SnapChannel? Stable, SnapChannel? Ed
     public IEnumerable<SnapChannel> Channels => new[] { Stable, Edge }.OfType<SnapChannel>();
 }
 
-public record SnapHealthView(SnapOptions Snap, SnapStoreView Store, IReadOnlyList<SnapSignal> Signals, int? OpenIssues, IReadOnlyList<StreamView>? Streams = null)
+/// <summary>Open issues; <paramref name="IncludesPullRequests"/> when only GitHub's open_issues_count could be read.</summary>
+public record IssueCount(int Count, bool IncludesPullRequests)
+{
+    public override string ToString() => IncludesPullRequests ? $"{Count} issues + PRs" : $"{Count}";
+}
+
+public record SnapHealthView(SnapOptions Snap, SnapStoreView Store, IReadOnlyList<SnapSignal> Signals, IssueCount? OpenIssues, IReadOnlyList<StreamView>? Streams = null)
 {
     public Signal Overall => Signals.Max(s => s.Level);
 

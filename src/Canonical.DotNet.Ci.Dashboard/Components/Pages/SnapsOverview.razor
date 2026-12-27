@@ -10,12 +10,27 @@
         <h1 class="p-panel__title">All snaps</h1>
     </div>
     <div class="p-panel__content">
+        <div class="u-fixed-width">
+            <p>Every @Dashboard.Value.Toolchain snap in the Snap Store, for users and maintainers: which versions you get on each channel, whether they keep up with upstream, and whether their builds pass.</p>
+            <SignalHelp>
+                <li class="p-list__item">
+                    <strong>Status</strong>: the worst of the row's signals,
+                    <SignalChip Name="Ok" Level="Signal.Ok" /> <SignalChip Name="Info" Level="Signal.Info" /> <SignalChip Name="Warn" Level="Signal.Warn" /> <SignalChip Name="Fail" Level="Signal.Fail" />.
+                    Each signal below is shown in the Signals column with the same colour; hover over it for its details.
+                </li>
+                @SignalHelp.SnapSignals(issues: true)
+                @if (Service.ContentSnaps is not null)
+                {
+                    <li class="p-list__item"><strong>Content snaps</strong> only have Build (over the supported versions' workflows) and Freshness (of the stalest supported snap).</li>
+                }
+            </SignalHelp>
+        </div>
         <div class="u-fixed-width matrix">
             <table aria-label="Snap health">
                 <thead>
                     <tr>
                         <th>Snap</th><th>Status</th><th>Stable</th><th>Edge</th><th>Other channels</th><th>Last published</th>
-                        <th>Upstream</th><th>Signals</th><th>Issues + PRs</th><th>Links</th>
+                        <th>Upstream</th><th>Signals</th><th>Open issues</th><th>Links</th>
                     </tr>
                 </thead>
                 <tbody>
@@ -31,7 +46,7 @@
                             </td>
                             @if (!rows.TryGetValue(s.Name, out var row))
                             {
-                                <td colspan="8"><i class="p-icon--spinner u-animation--spin"></i> Loading…</td>
+                                <td colspan="8"><i class="p-icon--spinner u-animation--spin" aria-hidden="true"></i> Loading…</td>
                             }
                             else if (row.Error is not null)
                             {
@@ -45,8 +60,7 @@
                                 @if (v.Streams is { } streams)
                                 {
                                     // One row per product: each stream (Stable, LTS, Preview) is its own track or snap.
-                                    <td>@foreach (var x in streams) { <div>@x.Stream.Title: @(x.Stable?.Version ?? "—")</div> }</td>
-                                    <td>@foreach (var x in streams) { <div>@x.Stream.Title: @(x.Edge?.Version ?? "—")</div> }</td>
+                                    <StreamCells Streams="streams" />
                                     <td>—</td>
                                     <td>@Format.Ago(v.LastPublished)</td>
                                 }
@@ -96,7 +110,7 @@
                             </td>
                             @if (content is null)
                             {
-                                <td colspan="8"><i class="p-icon--spinner u-animation--spin"></i> Loading…</td>
+                                <td colspan="8"><i class="p-icon--spinner u-animation--spin" aria-hidden="true"></i> Loading…</td>
                             }
                             else if (content.Error is not null)
                             {
@@ -132,7 +146,7 @@
 
 @code {
     record Row(SnapHealthView? View, string? Error);
-    record ContentRow(IReadOnlyList<SnapSignal> Signals, IReadOnlyList<string> Supported, DateTimeOffset? LastPublished, int? OpenIssues, string? Error);
+    record ContentRow(IReadOnlyList<SnapSignal> Signals, IReadOnlyList<string> Supported, DateTimeOffset? LastPublished, IssueCount? OpenIssues, string? Error);
 
     Dictionary<string, Row> rows = [];
     ContentRow? content;

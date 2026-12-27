@@ -20,9 +20,10 @@
   width: 100%;
 }
 
-/* FocusOnNavigate focuses the h1 for screen readers; no visible ring needed. */
-h1:focus {
-  outline: none;
+/* Vanilla marks the selected segment with aria-selected (buttons); the status filter uses links. */
+.p-segmented-control__button[aria-current="page"] {
+  background-color: var(--vf-color-background-active);
+  border-color: var(--vf-color-border-high-contrast);
 }
 
 .p-card {

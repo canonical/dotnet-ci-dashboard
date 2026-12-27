@@ -124,6 +124,7 @@ public class SnapServiceTests
         var fail = FakeHandler.Json("""{"message":"boom"}""", HttpStatusCode.InternalServerError);
         return path.EndsWith("/actions/runs") ? FakeHandler.Json(Fixture.Text("snap-repo-runs.json"))
             : path.EndsWith("/releases") ? (releasesOk ? FakeHandler.Json(Fixture.Text("netcoredbg-releases.json")) : fail)
+            : path == "/search/issues" ? (issuesOk ? FakeHandler.Json(Fixture.Text("search-issues.json")) : fail)
             : issuesOk ? FakeHandler.Json(Fixture.Text("repo.json")) : fail;
     };
 
@@ -135,7 +136,7 @@ public class SnapServiceTests
         var upstream = Assert.Single(h.Signals, s => s.Name == "Upstream");
         Assert.Equal(Signal.Warn, upstream.Level);
         Assert.StartsWith("Upstream unavailable", upstream.Detail);
-        Assert.Equal(2, h.OpenIssues);
+        Assert.Equal(new IssueCount(1, false), h.OpenIssues); // search total_count, issues only
         Assert.Contains(h.Signals, s => s.Name == "Build");
     }
 
@@ -147,6 +148,20 @@ public class SnapServiceTests
         Assert.Null(h.OpenIssues);
         Assert.Equal(Signal.Warn, Assert.Single(h.Signals, s => s.Name == "Issues").Level);
         Assert.Equal(Signal.Ok, Assert.Single(h.Signals, s => s.Name == "Upstream").Level);
+    }
+
+    [Fact]
+    public async Task Issue_count_falls_back_to_repo_count_with_prs_when_search_fails()
+    {
+        var gh = GitHub(releasesOk: true, issuesOk: true);
+        var svc = Service(r => r.RequestUri!.AbsolutePath == "/search/issues"
+            ? FakeHandler.Json("""{"message":"boom"}""", HttpStatusCode.Forbidden) : gh(r));
+
+        var c = await svc.GetOpenIssuesAsync("canonical/netcoredbg-snap");
+
+        Assert.Equal(new IssueCount(2, true), c); // repo.json open_issues_count
+        Assert.Equal("2 issues + PRs", c.ToString());
+        Assert.Equal("1", new IssueCount(1, false).ToString());
     }
 
     [Fact]

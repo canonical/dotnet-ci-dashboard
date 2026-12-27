@@ -1,0 +1,7 @@
+@* Stable and Edge cells of a streamed product: one line per stream (Stable, LTS, Preview). *@
+<td>@foreach (var x in Streams) { <div>@x.Stream.Title: @(x.Stable?.Version ?? "—")</div> }</td>
+<td>@foreach (var x in Streams) { <div>@x.Stream.Title: @(x.Edge?.Version ?? "—")</div> }</td>
+
+@code {
+    [Parameter, EditorRequired] public IReadOnlyList<StreamView> Streams { get; set; } = [];
+}

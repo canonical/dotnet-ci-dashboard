@@ -11,6 +11,19 @@ public static class CacheExtensions
 
     static readonly Lock Gate = new();
 
+    static long lastFetchedTicks;
+
+    /// <summary>When the newest successful fetch of any entry finished; null until one has.</summary>
+    // shortcut: one process-wide timestamp, not per page; track per key if pages need their own "as of".
+    public static DateTimeOffset? LastFetchedAt => Interlocked.Read(ref lastFetchedTicks) is var t and > 0 ? new(t, TimeSpan.Zero) : null;
+
+    static async Task<T> Timed<T>(Func<Task<T>> fetch)
+    {
+        var value = await fetch();
+        Interlocked.Exchange(ref lastFetchedTicks, DateTimeOffset.UtcNow.UtcTicks);
+        return value;
+    }
+
     record Entry<T>(Lazy<Task<T>> Value, DateTimeOffset Expires, bool Faulted = false);
 
     /// <summary>
@@ -25,7 +38,7 @@ public static class CacheExtensions
             // Refresh only finished successes: in-flight and failed entries keep their own expiry.
             if (!cache.TryGetValue(key, out entry)
                 || entry!.Expires < RefreshBefore.Value && entry.Value.IsValueCreated && entry.Value.Value.IsCompletedSuccessfully)
-                entry = cache.Set(key, new Entry<T>(new(fetch), DateTimeOffset.UtcNow + ttl), ttl);
+                entry = cache.Set(key, new Entry<T>(new(() => Timed(fetch)), DateTimeOffset.UtcNow + ttl), ttl);
         try { return await entry.Value.Value; }
         catch (Exception e) when (!entry.Faulted) // a cached failure keeps its first expiry
         {
