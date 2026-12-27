@@ -8,7 +8,8 @@ using Microsoft.Extensions.Options;
 namespace Canonical.DotNet.Ci.Dashboard.Services;
 
 /// <summary>Snap Store channel map (public API, no snapd socket) plus GitHub data for upstream and the snap repo.</summary>
-public partial class SnapService(HttpClient store, IHttpClientFactory httpFactory, GitHubClient gh, IMemoryCache cache, IOptions<DashboardOptions> options)
+public partial class SnapService(HttpClient store, IHttpClientFactory httpFactory, GitHubClient gh, IMemoryCache cache, IOptions<DashboardOptions> options,
+    TimeProvider? clock = null)
 {
     static readonly string[] Risks = ["stable", "candidate", "beta", "edge"];
 
@@ -193,7 +194,7 @@ public partial class SnapService(HttpClient store, IHttpClientFactory httpFactor
         try { issues = issuesTask is null ? null : await issuesTask; }
         catch (Exception e) when (GitHubClient.IsSourceError(e)) { extra.Add(new("Issues", Signal.Warn, $"Issue count unavailable: {e.Message}")); }
 
-        var signals = SnapHealth.Evaluate(s, storeView, [.. runs.Values], releases, DateTimeOffset.UtcNow, streams);
+        var signals = SnapHealth.Evaluate(s, storeView, [.. runs.Values], releases, (clock ?? TimeProvider.System).GetUtcNow(), streams);
         return new(s, storeView, [.. signals, .. extra], issues, streams);
     }
 
