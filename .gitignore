@@ -427,6 +427,9 @@ FodyWeavers.xsd
 *.msm
 *.msp
 
+# Dashboard snapshots (Dashboard:Snapshots:Path in Development)
+data/
+
 # Local secrets (GitHub token)
 appsettings.Development.json
 .opencode

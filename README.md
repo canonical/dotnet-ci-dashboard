@@ -274,4 +274,7 @@ the Snap Store are supported as sources.
 - The app trusts `X-Forwarded-*` headers from any proxy, which is fine behind the
   ingress. Restrict `KnownProxies` in `Program.cs` if it is exposed directly.
 - There is no HTTPS redirect: TLS is expected to end at the ingress.
-- There is no persistent storage. History is read from GitHub on demand.
+- History pages read GitHub on demand. The only persistent storage is optional: when
+  `Dashboard:Snapshots:Path` is set (it is `data/snapshots` in the Development launch profile),
+  a snapshot of pipeline, snap and archive state is appended every `IntervalMinutes` (default 30, minimum 5)
+  to `{Path}/{yyyy-MM}.jsonl`. Nothing prunes these files.

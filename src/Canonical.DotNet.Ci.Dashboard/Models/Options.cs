@@ -14,6 +14,14 @@ public record DashboardOptions
     public int HistoryRuns { get; set; } = 20;
     /// <summary>Minutes between background loads of the overview data, under the 5-minute cache TTL; 0 disables.</summary>
     public int WarmupMinutes { get; set; } = 4;
+    public SnapshotOptions Snapshots { get; set; } = new();
+}
+
+/// <summary>Where and how often <see cref="Services.SnapshotCollector"/> appends dashboard state; an empty Path disables it.</summary>
+public record SnapshotOptions
+{
+    public string Path { get; set; } = "";
+    public int IntervalMinutes { get; set; } = 30;
 }
 
 public record PipelineOptions
@@ -153,6 +161,7 @@ public class DashboardOptionsValidator : IValidateOptions<DashboardOptions>
                 errors.Add($"Dashboard:Archive: invalid VersionRegex: {e.Message}");
             }
         }
+        if (o.Snapshots.IntervalMinutes < 5) errors.Add("Dashboard:Snapshots:IntervalMinutes must be at least 5.");
         return errors.Count == 0 ? ValidateOptionsResult.Success : ValidateOptionsResult.Fail(errors);
     }
 }
