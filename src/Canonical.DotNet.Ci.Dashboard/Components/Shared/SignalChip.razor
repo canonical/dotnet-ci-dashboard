@@ -1,5 +1,5 @@
 @* The only place that emits p-chip classes for health signals. *@
-<span class="p-chip--@Css" title="@Detail"><span class="p-chip__value">@Name</span><span class="u-off-screen">: @Detail</span></span>
+<span class="p-chip--@Css" title="@(Detail is "" ? null : Detail)"><span class="p-chip__value">@Name</span>@if (Detail is not "") { <span class="u-off-screen">: @Detail</span> }</span>
 
 @code {
     [Parameter, EditorRequired] public string Name { get; set; } = "";

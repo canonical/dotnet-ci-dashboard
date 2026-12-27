@@ -17,7 +17,19 @@
     </div>
     <div class="p-panel__content">
         <div class="u-fixed-width">
-            <p class="u-text--muted">Health of the latest non-PR run of each pipeline and of each snap's Snap Store publication.</p>
+            <p>Is @Toolchain on Ubuntu healthy? For Ubuntu users and maintainers: whether the latest builds passed and the snaps and Ubuntu packages are up to date.</p>
+            <SignalHelp>
+                <li class="p-list__item"><SignalChip Name="Ok" Level="Signal.Ok" /> The latest run and every matrix cell passed, every snap signal is Ok, and every supported package is up to date.</li>
+                <li class="p-list__item"><SignalChip Name="Info" Level="Signal.Info" /> Nothing to act on yet: a run or cell is queued, in progress or skipped; a snap build is running or there are no recent builds, a snap has no upstream releases to compare, or a streamed product's edge is awaiting promotion; or a package cannot be compared with upstream (Not released, No upstream, Unparsed, Unknown archive). Shown as Loading while rows load, and None when no releases are configured.</li>
+                <li class="p-list__item"><SignalChip Name="Warn" Level="Signal.Warn" /> Worth a look, not broken: a run or cell was cancelled or blocked, a pipeline has no runs, a finished matrix run has no matching cells, a source is unavailable, a snap build was cancelled, a release is behind upstream, has no stable channel or an edge left unpromoted (see Promotion), a snap has not been published for over @SnapHealth.FreshOkDays days, or a package is behind upstream for up to @ArchiveHealth.LagFailDays days or stuck in -proposed for over @ArchiveHealth.ProposedWarnDays days.</li>
+                <li class="p-list__item"><SignalChip Name="Fail" Level="Signal.Fail" /> Broken: a run or matrix cell failed, a snap build failed, a snap has not been published for over @SnapHealth.FreshWarnDays days or never, or a package is behind upstream for over @ArchiveHealth.LagFailDays days.</li>
+                <li class="p-list__item">The cards and the Health column show the worst signal of their rows. The Fail, Warn and Ok filter shows only the pipelines and releases with that signal; rows still loading stay visible.</li>
+                <li class="p-list__item">
+                    <strong>Latest run</strong>: <StatusLabel Outcome="success" /> <StatusLabel Outcome="failure" /> <StatusLabel Outcome="cancelled" /> <StatusLabel Outcome="skipped" /> <StatusLabel Outcome="in_progress" /> <StatusLabel Outcome="in_progress" Status="queued" />.
+                    <strong>Matrix</strong> counts the cells (one per @Toolchain version and Ubuntu release) by outcome; blocked means an earlier stage failed, not this one. No matching cells means the run has no jobs matching the pipeline's stages (yet, if it is still queued). Run-only pipelines have no matrix.
+                </li>
+                @SignalHelp.SnapSignals(issues: false)
+            </SignalHelp>
         </div>
 
         @{
@@ -86,6 +98,17 @@
         </div>
 
         <div class="u-fixed-width">
+            @* Links, not Vanilla's tab buttons: the filter must work without JS. p-button gives <a> the button look Vanilla only applies to <button>. *@
+            <nav class="p-segmented-control u-sv3" aria-labelledby="status-filter">
+                <p class="u-no-margin--bottom" id="status-filter">Filter pipelines and releases by status</p>
+                <div class="p-segmented-control__list">
+                    @foreach (var (label, value) in new[] { ("All", (string?)null), ("Fail", "fail"), ("Warn", "warn"), ("Ok", "ok") })
+                    {
+                        <a class="p-segmented-control__button p-button u-no-margin--bottom" href="@(value is null ? "./" : $"?status={value}")" aria-current="@(Filter?.ToString().ToLowerInvariant() == value ? "page" : null)">@label</a>
+                    }
+                </div>
+            </nav>
+
             <h2 class="p-heading--4">Automation</h2>
             <div class="matrix">
                 <table aria-label="Automation">
@@ -93,13 +116,13 @@
                         <tr><th>Pipeline</th><th>Latest run</th><th>Started</th><th>Matrix</th><th>Actions</th></tr>
                     </thead>
                     <tbody>
-                        @foreach (var p in Pipelines.Pipelines)
+                        @foreach (var p in Pipelines.Pipelines.Where(p => Shown(pipelineRows.GetValueOrDefault(p.Slug)?.Level)))
                         {
                             <tr>
                                 <td><strong>@p.Title</strong><br /><span class="u-text--muted">@p.Description</span></td>
                                 @if (!pipelineRows.TryGetValue(p.Slug, out var row))
                                 {
-                                    <td colspan="3"><i class="p-icon--spinner u-animation--spin"></i> Loading…</td>
+                                    <td colspan="3"><i class="p-icon--spinner u-animation--spin" aria-hidden="true"></i> Loading…</td>
                                 }
                                 else if (row.Error is not null)
                                 {
@@ -143,13 +166,13 @@
                             <tr><th>Product</th><th>Health</th><th>Stable</th><th>Edge</th><th>Last published</th><th>Signals</th><th>Actions</th></tr>
                         </thead>
                         <tbody>
-                            @foreach (var s in Snaps.Snaps)
+                            @foreach (var s in Snaps.Snaps.Where(s => Shown(snapRows.TryGetValue(s.Name, out var r) ? r.View?.Overall ?? Signal.Warn : null)))
                             {
                                 <tr>
                                     <td><strong>@s.Title</strong> <code>@s.Name</code></td>
                                     @if (!snapRows.TryGetValue(s.Name, out var row))
                                     {
-                                        <td colspan="5"><i class="p-icon--spinner u-animation--spin"></i> Loading…</td>
+                                        <td colspan="5"><i class="p-icon--spinner u-animation--spin" aria-hidden="true"></i> Loading…</td>
                                     }
                                     else if (row.Error is not null)
                                     {
@@ -161,8 +184,7 @@
                                         <td><SignalChip Name="@v.Overall.ToString()" Level="@v.Overall" Detail="Worst signal" /></td>
                                         @if (v.Streams is { } streams)
                                         {
-                                            <td>@foreach (var x in streams) { <div>@x.Stream.Title: @(x.Stable?.Version ?? "—")</div> }</td>
-                                            <td>@foreach (var x in streams) { <div>@x.Stream.Title: @(x.Edge?.Version ?? "—")</div> }</td>
+                                            <StreamCells Streams="streams" />
                                         }
                                         else
                                         {
@@ -204,7 +226,14 @@
     int? archiveTotal;
     string? archiveError;
 
+    [SupplyParameterFromQuery(Name = "status")] public string? Status { get; set; }
+
     string Toolchain => Dashboard.Value.Toolchain;
+
+    Signal? Filter => Status switch { "fail" => Signal.Fail, "warn" => Signal.Warn, "ok" => Signal.Ok, _ => null };
+
+    /// <summary>Rows still loading (null) stay visible until their level is known.</summary>
+    bool Shown(Signal? level) => Filter is null || level is null || level == Filter;
 
     protected override async Task OnInitializedAsync()
     {

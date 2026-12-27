@@ -163,9 +163,15 @@ public partial class SnapService(HttpClient store, IHttpClientFactory httpFactor
             .GroupBy(r => r.Path!)
             .ToDictionary(g => g.Key, g => g.MaxBy(r => r.CreatedAt)!);
 
-    /// <summary>GitHub's open_issues_count, which includes open pull requests.</summary>
-    public async Task<int> GetOpenIssuesAsync(string repo) =>
-        (await gh.GetAsync<RepoInfo>($"repos/{repo}", GitHubClient.Long)).OpenIssuesCount;
+    /// <summary>Open issues from the search API; if search fails (its rate limit is lower), the repo's open_issues_count, which includes PRs.</summary>
+    public async Task<IssueCount> GetOpenIssuesAsync(string repo)
+    {
+        try { return new((await gh.GetAsync<SearchCount>($"search/issues?q=repo:{repo}+is:issue+is:open&per_page=1", GitHubClient.Long)).TotalCount, false); }
+        catch (Exception e) when (GitHubClient.IsSourceError(e))
+        {
+            return new((await gh.GetAsync<RepoInfo>($"repos/{repo}", GitHubClient.Long)).OpenIssuesCount, true);
+        }
+    }
 
     /// <summary>Store, runs, releases and issues in parallel; releases or issues failing is a Warn signal, not a row error.</summary>
     /// <param name="includeIssues">False skips the repo request: no issue count and no Issues signal.</param>
@@ -180,7 +186,7 @@ public partial class SnapService(HttpClient store, IHttpClientFactory httpFactor
         var runs = await runsTask;
         var streams = s.Streams.Count == 0 ? null : await GetStreamsAsync(s, runs);
         List<Release>? releases = null;
-        int? issues = null;
+        IssueCount? issues = null;
         var extra = new List<SnapSignal>();
         try { releases = await releasesTask; }
         catch (Exception e) when (GitHubClient.IsSourceError(e)) { extra.Add(new("Upstream", Signal.Warn, $"Upstream unavailable: {e.Message}")); }

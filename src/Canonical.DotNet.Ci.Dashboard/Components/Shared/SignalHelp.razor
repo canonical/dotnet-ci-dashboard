@@ -1,0 +1,22 @@
+@* One legend format for every page: each page passes one <li> per signal it actually renders, using the same badge. *@
+<details>
+    <summary>What do the signals mean?</summary>
+    <ul class="p-list u-no-margin--bottom">@ChildContent</ul>
+</details>
+
+@code {
+    [Parameter, EditorRequired] public RenderFragment ChildContent { get; set; } = default!;
+
+    /// <summary>The per-snap signal chips (README "Snap health signals"); Issues only where issue counts are fetched.</summary>
+    public static RenderFragment SnapSignals(bool issues) =>
+        @<text>
+            <li class="p-list__item"><strong>Build</strong>: Fail if the latest run of a snap workflow failed, Warn if it was cancelled, Info while one is running or when there are no recent runs, otherwise Ok.</li>
+            <li class="p-list__item"><strong>Upstream</strong> (only for snaps with an upstream): Ok when stable has the highest upstream release, Warn when it is behind or upstream could not be read, Info when upstream has no releases to compare. For streamed products: Ok when each stream's edge matches its upstream tag, otherwise Warn.</li>
+            <li class="p-list__item"><strong>Promotion</strong>: Warn when there is no stable channel, or a track's edge has a different version and was published over @SnapHealth.PromotionLagDays days after its stable; otherwise Ok. For streamed products, a different edge within that window is Info (awaiting promotion).</li>
+            <li class="p-list__item"><strong>Freshness</strong>: last publish on any channel. Ok up to @SnapHealth.FreshOkDays days, Warn up to @SnapHealth.FreshWarnDays days, Fail when older or never published.</li>
+            @if (issues)
+            {
+                <li class="p-list__item"><strong>Issues</strong>: Warn when the open issue count could not be read.</li>
+            }
+        </text>;
+}

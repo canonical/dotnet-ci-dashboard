@@ -18,6 +18,7 @@
         </div>
         <div class="p-panel__content">
             <div class="u-fixed-width">
+                <p>What @snap.Title version you get from each Snap Store channel, for users and maintainers, and how it compares with upstream.</p>
                 @if (storeView is { Summary: not null } or { License: not null })
                 {
                     <p>@string.Join(" · ", new[] { storeView.Summary, storeView.License }.OfType<string>())</p>
@@ -35,7 +36,7 @@
                 }
                 else if (storeView is null)
                 {
-                    <p><i class="p-icon--spinner u-animation--spin"></i> Loading…</p>
+                    <p><i class="p-icon--spinner u-animation--spin" aria-hidden="true"></i> Loading…</p>
                 }
             </div>
             @if (error is null && storeView is not null)

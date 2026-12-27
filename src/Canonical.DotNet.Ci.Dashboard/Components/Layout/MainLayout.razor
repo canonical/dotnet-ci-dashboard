@@ -12,7 +12,7 @@
                 <span class="p-panel__title">@Dashboard.Value.Toolchain CI</span>
                 <div class="p-panel__controls">
                     <button class="p-button--base is-dark js-menu-toggle" aria-label="Toggle navigation">
-                        <i class="p-icon--menu is-light"></i>
+                        <i class="p-icon--menu is-light" aria-hidden="true"></i>
                     </button>
                 </div>
             </div>
@@ -29,7 +29,7 @@
                     </a>
                     <div class="p-panel__controls u-hide--large">
                         <button class="p-button--base is-dark u-no-margin js-menu-toggle" aria-label="Close navigation">
-                            <i class="p-icon--close is-light"></i>
+                            <i class="p-icon--close is-light" aria-hidden="true"></i>
                         </button>
                     </div>
                 </div>
@@ -79,7 +79,11 @@
         <aside class="l-status">
             <div class="u-fixed-width">
                 <p class="u-no-margin--bottom u-text--muted">
-                    Data from GitHub Actions, the Snap Store and Launchpad · cached up to 5 min (Launchpad 1 hour) ·
+                    Data from GitHub Actions, the Snap Store and Launchpad ·
+                    @if (CacheExtensions.LastFetchedAt is { } asOf)
+                    {
+                        <text>Data as of <time datetime="@asOf.UtcDateTime.ToString("o")" title="@Format.Ago(asOf)">@Format.Date(asOf)</time> ·</text>
+                    }
                     <a href="https://github.com/canonical/dotnet-ci-dashboard">Source</a>
                 </p>
             </div>

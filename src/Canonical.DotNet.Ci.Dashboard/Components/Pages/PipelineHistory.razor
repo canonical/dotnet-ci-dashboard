@@ -18,13 +18,14 @@
         </div>
         <div class="p-panel__content">
             <div class="u-fixed-width">
+                <p>Recent runs of this automated build, for maintainers: spot flaky parts and slow-downs over time.</p>
                 @if (error is not null)
                 {
                     <ErrorNotice Message="@error" />
                 }
                 else if (history is null)
                 {
-                    <p><i class="p-icon--spinner u-animation--spin"></i> Loading the last @count runs…</p>
+                    <p><i class="p-icon--spinner u-animation--spin" aria-hidden="true"></i> Loading the last @count runs…</p>
                 }
                 else if (pipeline.Stages.Count == 0 && history.Runs.Count == 0)
                 {

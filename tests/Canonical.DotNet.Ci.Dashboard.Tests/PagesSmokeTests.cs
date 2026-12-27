@@ -62,7 +62,9 @@ public class DashboardFactory : WebApplicationFactory<Program>
             : path.StartsWith("/v2/snaps/info/") ? "snap-netcoredbg.json"
             : path == "/dotnet/release-metadata/releases-index.json" ? "dotnet-releases-index.json"
             : path == "/repos/canonical/dotnet-content-snaps/contents/snaps" ? "content-snaps-dirs.json"
-            : path == "/repos/canonical/dotnet-content-snaps/actions/workflows" ? "content-snaps-workflows.json"
+            : path.EndsWith("/actions/workflows") ? "content-snaps-workflows.json"
+            : Regex.IsMatch(path, "/actions/workflows/\\d+/runs$") ? "snap-repo-runs.json"
+            : path == "/search/issues" ? "search-issues.json"
             : Regex.IsMatch(path, "/dotnet-content-snaps/actions/workflows/dotnet-\\d+\\.yaml/runs$") ? "content-dotnet-60-runs.json"
             : path == "/repos/canonical/powershell-snaps/actions/runs" ? "powershell-repo-runs.json"
             : path.EndsWith("/actions/runs") ? "snap-repo-runs.json"
@@ -363,10 +365,76 @@ public class PagesSmokeTests : IClassFixture<DashboardFactory>
         Assert.Contains(runs, u => u.Contains("status=completed"));
         Assert.All(runs, u => Assert.Contains("exclude_pull_requests=true", u));
         Assert.DoesNotContain(overview, u => Regex.IsMatch(u.Split('?')[0], "^/repos/[^/]+/[^/]+$"));
+        Assert.DoesNotContain(overview, u => u.StartsWith("/search/"));
 
         requests.Clear();
-        await client.GetStringAsync("/snaps"); // the snaps page still shows issue counts
-        Assert.Contains(requests, u => u == "/repos/canonical/netcoredbg-snap");
+        var snaps = await client.GetStringAsync("/snaps"); // the snaps page still shows issue counts, from search
+        Assert.Contains(requests, u => u == "/search/issues?q=repo:canonical/netcoredbg-snap+is:issue+is:open&per_page=1");
+        Assert.DoesNotContain(requests, u => u == "/repos/canonical/netcoredbg-snap");
+        Assert.Contains("<th>Open issues</th>", snaps);
+        Assert.DoesNotContain("issues + PRs", snaps);
+    }
+
+    // Each page's help lists exactly the badges that page renders (same labels as the UI).
+    [Theory]
+    [InlineData("/", "Ok|Info|Warn|Fail|Loading|None|Passed|Failed|Cancelled|Skipped|In progress|Queued|Not released|<strong>Matrix</strong>|Run-only|<strong>Build</strong>|<strong>Upstream</strong>|<strong>Promotion</strong>|<strong>Freshness</strong>", "<strong>Issues</strong>|Up to date")]
+    [InlineData("/snaps", "Ok|Info|Warn|Fail|<strong>Build</strong>|<strong>Upstream</strong>|<strong>Promotion</strong>|<strong>Freshness</strong>|<strong>Issues</strong>|<strong>Content snaps</strong>", "Passed|Up to date")]
+    [InlineData("/ubuntu", "Up to date|Behind N days|Not released|-proposed Nd|Out-of-support", "<strong>Build</strong>|Passed|>Ok<")]
+    [InlineData("/pipelines/packages", "Passed|Failed|Blocked|Cancelled|Skipped|In progress|Queued|Last run N days ago|attempts", "<strong>Build</strong>|>Ok<|Up to date")]
+    [InlineData("/pipelines/release-file-generator", "Passed|Failed|Cancelled|Skipped|In progress|Queued|Last run N days ago", "Blocked|attempts|>Ok<")]
+    public async Task Pages_explain_their_own_signals(string url, string shown, string notShown)
+    {
+        var html = await factory.CreateClient().GetStringAsync(url);
+        var help = Regex.Match(html, "<details><summary>What do the signals mean\\?</summary>(.*?)</details>", RegexOptions.Singleline);
+        Assert.True(help.Success, "no signal help");
+        foreach (var s in shown.Split('|')) Assert.Contains(s, help.Value);
+        foreach (var s in notShown.Split('|')) Assert.DoesNotContain(s, help.Value);
+    }
+
+    [Fact]
+    public async Task Overview_status_filter_shows_only_matching_rows()
+    {
+        var client = factory.CreateClient();
+        var all = await client.GetStringAsync("/");
+        var fail = await client.GetStringAsync("/?status=fail");
+        var bogus = await client.GetStringAsync("/?status=nope");
+
+        Assert.Contains("<strong>.NET packages daily</strong>", fail); // 5 failed cells
+        Assert.Contains("<strong>NetCoreDbg</strong>", all);
+        foreach (var ok in new[] { "Release file generator", "NetCoreDbg", "PowerShell" })
+            Assert.DoesNotContain($"<strong>{ok}</strong>", fail);
+        Assert.Contains("<nav class=\"p-segmented-control u-sv3\" aria-labelledby=\"status-filter\">", fail);
+        Assert.Contains("id=\"status-filter\">Filter pipelines and releases by status</p>", fail);
+        Assert.Contains("<div class=\"p-segmented-control__list\">", fail);
+        Assert.Contains("<a class=\"p-segmented-control__button p-button u-no-margin--bottom\" href=\"?status=fail\" aria-current=\"page\">Fail</a>", fail);
+        Assert.Contains("<a class=\"p-segmented-control__button p-button u-no-margin--bottom\" href=\"./\">All</a>", fail);
+        Assert.Single(Regex.Matches(fail, "aria-current=\"page\">(All|Fail|Warn|Ok)</a>"));
+        Assert.Contains("href=\"./\" aria-current=\"page\">All</a>", bogus);
+        Assert.Equal(Regex.Matches(all, "<tr>").Count, Regex.Matches(bogus, "<tr>").Count);
+    }
+
+    [Fact]
+    public async Task Footer_says_when_data_was_fetched()
+    {
+        var client = factory.CreateClient();
+        await client.GetStringAsync("/"); // warm the cache so a fetch has finished
+        var html = await client.GetStringAsync("/");
+        var footer = html[html.IndexOf("class=\"l-status\"")..];
+
+        Assert.Matches("Data as of <time datetime=\"\\d{4}-\\d\\d-\\d\\dT[^\"]+\"", footer[..footer.IndexOf("</aside>")]);
+        Assert.DoesNotContain("cached up to", html);
+    }
+
+    [Fact]
+    public async Task Icons_are_hidden_from_screen_readers_and_workflow_tabs_have_tab_roles()
+    {
+        var html = await factory.CreateClient().GetStringAsync("/snaps/netcoredbg/history");
+
+        Assert.Contains("<ul class=\"p-tabs__list\" role=\"tablist\">", html);
+        Assert.Contains("role=\"tab\"", html);
+        Assert.Contains("<i class=\"p-icon--menu is-light\" aria-hidden=\"true\">", html);
+        Assert.DoesNotMatch("<i class=\"p-icon[^>]*>", Regex.Replace(html, "<i class=\"p-icon[^>]*aria-hidden=\"true\"[^>]*>", ""));
+        Assert.DoesNotContain("p-notification--negative", html);
     }
 
     [Fact]

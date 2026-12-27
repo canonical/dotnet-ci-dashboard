@@ -17,13 +17,14 @@
         </div>
         <div class="p-panel__content">
             <div class="u-fixed-width">
+                <p>The builds that produce this snap, for maintainers: each workflow's recent runs, with jobs and steps.</p>
                 @if (error is not null)
                 {
                     <ErrorNotice Message="@error" />
                 }
                 else if (!loaded)
                 {
-                    <p><i class="p-icon--spinner u-animation--spin"></i> Loading…</p>
+                    <p><i class="p-icon--spinner u-animation--spin" aria-hidden="true"></i> Loading…</p>
                 }
                 else if (workflows.Count == 0)
                 {
@@ -32,11 +33,11 @@
                 else
                 {
                     <nav class="p-tabs" aria-label="Workflows">
-                        <ul class="p-tabs__list">
+                        <ul class="p-tabs__list" role="tablist">
                             @foreach (var w in workflows)
                             {
-                                <li class="p-tabs__item">
-                                    <a class="p-tabs__link" href="snaps/@snap.Name/history?workflow=@w.Id" aria-selected="@(w.Id == workflow?.Id ? "true" : "false")">@w.Name</a>
+                                <li class="p-tabs__item" role="presentation">
+                                    <a class="p-tabs__link" role="tab" href="snaps/@snap.Name/history?workflow=@w.Id" aria-selected="@(w.Id == workflow?.Id ? "true" : "false")">@w.Name</a>
                                 </li>
                             }
                         </ul>

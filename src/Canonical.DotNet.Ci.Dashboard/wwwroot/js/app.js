@@ -3,7 +3,8 @@
   var KEY = "theme-preference";
 
   function applyTheme() {
-    var dark = localStorage.getItem(KEY) === "dark";
+    var saved = localStorage.getItem(KEY);
+    var dark = saved ? saved === "dark" : matchMedia("(prefers-color-scheme: dark)").matches;
     if (document.body.classList.contains("is-dark") !== dark) document.body.classList.toggle("is-dark", dark);
     document.querySelectorAll(".js-theme-toggle").forEach(function (b) {
       b.setAttribute("aria-pressed", dark ? "true" : "false");
