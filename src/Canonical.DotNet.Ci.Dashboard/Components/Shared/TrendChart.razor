@@ -1,0 +1,62 @@
+@using System.Text.Json
+
+<h2 class="p-heading--4">@Title</h2>
+@if (shown.Count == 0)
+{
+    <p class="u-text--muted">No data in this range.</p>
+}
+else
+{
+    <div class="chart" id="@Id"></div>
+    <script type="application/json" data-chart="@Id" data-y="@Unit">@((MarkupString)ChartJson())</script>
+    <details>
+        <summary>@Title as a table</summary>
+        <div class="matrix">
+            <table aria-label="@Title">
+                <thead>
+                    <tr>
+                        <th>Day (UTC)</th>
+                        @foreach (var s in shown)
+                        {
+                            <th>@s.Name</th>
+                        }
+                    </tr>
+                </thead>
+                <tbody>
+                    @foreach (var day in shown.SelectMany(s => s.ByDay.Keys).Distinct().Order())
+                    {
+                        <tr>
+                            <td>@day.ToString("yyyy-MM-dd")</td>
+                            @foreach (var s in shown)
+                            {
+                                <td>@(s.ByDay.GetValueOrDefault(day)?.ToString() ?? "—")</td>
+                            }
+                        </tr>
+                    }
+                </tbody>
+            </table>
+        </div>
+    </details>
+}
+
+@code {
+    [Parameter, EditorRequired] public string Id { get; set; } = "";
+    [Parameter, EditorRequired] public string Title { get; set; } = "";
+    /// <summary>The y-axis title.</summary>
+    [Parameter, EditorRequired] public string Unit { get; set; } = "";
+    [Parameter, EditorRequired] public IEnumerable<(string Name, IEnumerable<(DateOnly Day, double? Value)> Points)> Series { get; set; } = [];
+
+    List<(string Name, Dictionary<DateOnly, double?> ByDay)> shown = [];
+
+    protected override void OnParametersSet() =>
+        shown = [.. Series.Select(s => (s.Name, s.Points.GroupBy(p => p.Day).ToDictionary(g => g.Key, g => g.Last().Value is { } v ? Math.Round(v, 1) : (double?)null)))
+            .Where(s => s.Item2.Count > 0)];
+
+    // Serialized with the default encoder, which escapes '<' so the JSON cannot close the script tag.
+    string ChartJson() => JsonSerializer.Serialize(shown.Select(s => new
+    {
+        name = s.Name,
+        x = s.ByDay.Keys.Order(),
+        y = s.ByDay.Keys.Order().Select(d => s.ByDay[d]),
+    }));
+}

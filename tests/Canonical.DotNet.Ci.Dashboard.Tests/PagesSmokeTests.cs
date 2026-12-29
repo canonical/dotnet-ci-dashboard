@@ -483,6 +483,48 @@ public class PagesSmokeTests : IClassFixture<DashboardFactory>
         Assert.True(await Requests("4") > 0);
     }
 
+    [Fact]
+    public async Task Trends_page_explains_itself_until_snapshots_exist()
+    {
+        var html = await factory.CreateClient().GetStringAsync("/trends"); // Snapshots:Path is empty in tests
+
+        Assert.Contains("Trends appear after the dashboard has collected data.", html);
+        Assert.DoesNotContain("data-chart", html);
+        Assert.Contains("href=\"trends\" aria-current=\"page\"", html);
+        Assert.Contains("href=\"trends?days=30\" aria-current=\"page\">30 days</a>", html);
+    }
+
+    [Fact]
+    public async Task Trends_page_charts_snapshots_with_data_tables()
+    {
+        var dir = Directory.CreateTempSubdirectory("trends-").FullName;
+        try
+        {
+            using var factory = new DashboardFactory { Settings = new() { ["Dashboard:Snapshots:Path"] = dir } };
+            var store = factory.Services.GetRequiredService<SnapshotStore>(); // the collector's, so appends share its lock
+            var shift = DateTimeOffset.UtcNow.AddDays(-3) - TrendBuilderTests.Fixture[0].At; // the fixture, moved into the last 30 days
+            foreach (var s in TrendBuilderTests.Fixture) await store.AppendAsync(s with { At = s.At + shift });
+            var client = factory.CreateClient();
+
+            var html = await client.GetStringAsync("/trends?days=365");
+            var bogus = await client.GetStringAsync("/trends?days=7");
+
+            Assert.DoesNotContain("Trends appear after", html);
+            Assert.Contains("href=\"trends?days=365\" aria-current=\"page\">365 days</a>", html);
+            Assert.Contains("href=\"trends?days=30\" aria-current=\"page\">30 days</a>", bogus);
+            foreach (var id in new[] { "pass-rate", "duration", "archive-lag", "proposed", "promotion-lag", "open-bugs" })
+                Assert.Contains($"<script type=\"application/json\" data-chart=\"{id}\"", html);
+            Assert.Contains("\"name\":\".NET VMR daily\"", html);
+            Assert.Contains("\"name\":\"dotnet latest\"", html);
+            Assert.Contains("<summary>Pipeline pass rate as a table</summary>", html);
+            Assert.Contains("<th>dotnet10 noble</th>", html);
+            Assert.DoesNotContain("p-notification--negative", html);
+
+            Assert.Contains("id=\"duration-data\" data-chart=\"duration-chart\"", await client.GetStringAsync("/pipelines/vmr/history"));
+        }
+        finally { Directory.Delete(dir, recursive: true); }
+    }
+
     [Theory]
     [InlineData("/pipelines/nope")]
     [InlineData("/pipelines/nope/history")]

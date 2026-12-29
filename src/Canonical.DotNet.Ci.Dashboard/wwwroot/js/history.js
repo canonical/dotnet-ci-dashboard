@@ -1,4 +1,5 @@
-// Duration chart for the pipeline history page (#duration-data / #duration-chart).
+// Charts from <script type="application/json" data-chart="{target id}" data-y="{y-axis title}"> elements
+// (pipeline history, trends).
 // Loaded globally because enhanced navigation does not run page-level scripts;
 // Plotly itself is only fetched when a page actually has a chart.
 (function () {
@@ -13,9 +14,8 @@
   }
 
   function draw() {
-    var data = document.getElementById("duration-data");
-    var chart = document.getElementById("duration-chart");
-    if (!data || !chart) return;
+    var charts = document.querySelectorAll("script[data-chart]");
+    if (!charts.length) return;
     if (!window.Plotly) {
       if (loading) return;
       loading = true;
@@ -32,18 +32,22 @@
     var dark = document.body.classList.contains("is-dark");
     var fg = dark ? "#fff" : "#000";
     var grid = dark ? "#444" : "#ddd";
-    var traces = JSON.parse(data.textContent).map(function (s) {
-      return { name: s.name, x: s.x, y: s.y, mode: "lines+markers", type: "scatter" };
+    charts.forEach(function (data) {
+      var chart = document.getElementById(data.dataset.chart);
+      if (!chart) return;
+      var traces = JSON.parse(data.textContent).map(function (s) {
+        return { name: s.name, x: s.x, y: s.y, mode: "lines+markers", type: "scatter" };
+      });
+      Plotly.newPlot(chart, traces, {
+        margin: { t: 16, r: 16, b: 48, l: 56 },
+        paper_bgcolor: "rgba(0,0,0,0)",
+        plot_bgcolor: "rgba(0,0,0,0)",
+        font: { family: "Ubuntu, sans-serif", color: fg },
+        yaxis: { title: { text: data.dataset.y }, rangemode: "tozero", gridcolor: grid },
+        xaxis: { gridcolor: grid },
+        legend: { orientation: "h" },
+      }, { responsive: true, displaylogo: false });
     });
-    Plotly.newPlot(chart, traces, {
-      margin: { t: 16, r: 16, b: 48, l: 56 },
-      paper_bgcolor: "rgba(0,0,0,0)",
-      plot_bgcolor: "rgba(0,0,0,0)",
-      font: { family: "Ubuntu, sans-serif", color: fg },
-      yaxis: { title: { text: "Minutes" }, rangemode: "tozero", gridcolor: grid },
-      xaxis: { gridcolor: grid },
-      legend: { orientation: "h" },
-    }, { responsive: true, displaylogo: false });
   }
 
   document.addEventListener("themechange", draw);
