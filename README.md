@@ -277,4 +277,5 @@ the Snap Store are supported as sources.
 - History pages read GitHub on demand. The only persistent storage is optional: when
   `Dashboard:Snapshots:Path` is set (it is `data/snapshots` in the Development launch profile),
   a snapshot of pipeline, snap and archive state is appended every `IntervalMinutes` (default 30, minimum 5)
-  to `{Path}/{yyyy-MM}.jsonl`. Nothing prunes these files.
+  to `{Path}/{yyyy-MM}.jsonl`. Nothing prunes these files. `/trends?days=30|90|365` charts them
+  (pass rate, duration, archive lag, time in -proposed, snap promotion lag, open bugs).

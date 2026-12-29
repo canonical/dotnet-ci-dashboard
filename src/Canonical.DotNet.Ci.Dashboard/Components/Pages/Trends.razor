@@ -1,0 +1,81 @@
+@page "/trends"
+@attribute [StreamRendering]
+@inject SnapshotStore Store
+@inject PipelineService Pipelines
+@inject IOptions<DashboardOptions> Dashboard
+
+<PageTitle>Trends · @Dashboard.Value.Toolchain CI</PageTitle>
+
+<div class="p-panel">
+    <div class="p-panel__header is-sticky">
+        <h1 class="p-panel__title">Trends</h1>
+    </div>
+    <div class="p-panel__content">
+        <div class="u-fixed-width">
+            <p>How the pipelines, snaps and Ubuntu packages changed over time, from the state this dashboard records every @Dashboard.Value.Snapshots.IntervalMinutes minutes. Days are UTC.</p>
+            <nav class="p-segmented-control u-sv3" aria-labelledby="trend-range">
+                <p class="u-no-margin--bottom" id="trend-range">Time range</p>
+                <div class="p-segmented-control__list">
+                    @foreach (var d in Ranges)
+                    {
+                        <a class="p-segmented-control__button p-button u-no-margin--bottom" href="trends?days=@d" aria-current="@(d == days ? "page" : null)">@d days</a>
+                    }
+                </div>
+            </nav>
+
+            @if (snapshots is null)
+            {
+                <p><i class="p-icon--spinner u-animation--spin" aria-hidden="true"></i> Loading the last @days days…</p>
+            }
+            else if (snapshots.Count == 0)
+            {
+                <div class="p-notification--information">
+                    <div class="p-notification__content">
+                        <p class="p-notification__message">Trends appear after the dashboard has collected data.</p>
+                    </div>
+                </div>
+            }
+            else
+            {
+                <div class="p-notification--caution" id="chart-unavailable" hidden>
+                    <div class="p-notification__content">
+                        <p class="p-notification__message">Charts unavailable: Plotly could not be loaded. Each chart's table still has the data.</p>
+                    </div>
+                </div>
+                <TrendChart Id="pass-rate" Title="Pipeline pass rate" Unit="% of finished runs"
+                            Series="@Pipelines.Pipelines.Select(p => (p.Title, TrendBuilder.PassRate(snapshots, p.Slug).Select(x => (x.Day, (double?)x.Rate))))" />
+                <TrendChart Id="duration" Title="Median pipeline duration" Unit="Minutes"
+                            Series="@Pipelines.Pipelines.Select(p => (p.Title, TrendBuilder.MedianDuration(snapshots, p.Slug).Select(x => (x.Day, (double?)(x.Seconds / 60)))))" />
+                <TrendChart Id="archive-lag" Title="Ubuntu archive lag behind upstream" Unit="Days"
+                            Series="@archive.Select(a => ($"{a.Source} {a.Series}", TrendBuilder.ArchiveLag(snapshots, a.Source, a.Series).Select(x => (x.Day, (double?)x.LagDays))))" />
+                <TrendChart Id="proposed" Title="Time in -proposed" Unit="Days"
+                            Series="@archive.Select(a => ($"{a.Source} {a.Series}", TrendBuilder.ArchiveLag(snapshots, a.Source, a.Series).Select(x => (x.Day, x.ProposedDays))))" />
+                <TrendChart Id="promotion-lag" Title="Snap edge to stable promotion lag (longest per day)" Unit="Days"
+                            Series="@snapNames.SelectMany(s => TrendBuilder.PromotionLag(snapshots, s).GroupBy(x => x.Track, x => (x.Day, (double?)x.Days)).Select(g => ($"{s} {g.Key}", g.AsEnumerable())))" />
+                <TrendChart Id="open-bugs" Title="Open Launchpad bugs" Unit="Bugs"
+                            Series="@archive.Select(a => a.Source).Distinct().Select(s => (s, TrendBuilder.OpenBugs(snapshots, s).Select(x => (x.Day, (double?)x.Bugs))))" />
+            }
+        </div>
+    </div>
+</div>
+
+@code {
+    static readonly int[] Ranges = [30, 90, 365];
+
+    [SupplyParameterFromQuery(Name = "days")] public string? Days { get; set; }
+
+    int days;
+    List<Snapshot>? snapshots;
+    (string Source, string Series)[] archive = [];
+    string[] snapNames = [];
+
+    protected override async Task OnInitializedAsync()
+    {
+        days = int.TryParse(Days, out var n) && Ranges.Contains(n) ? n : Ranges[0];
+        // Only the month files in range are read; an empty Path (disabled) reads as no data.
+        // shortcut: a year is ~350 MB of JSONL parsed per request (see SnapshotStore); cache the built series if /trends gets real traffic.
+        snapshots = await Store.ReadAsync(DateTimeOffset.UtcNow.AddDays(-days));
+        archive = [.. snapshots.SelectMany(s => s.Archive).Select(a => (a.Source, a.Series)).Distinct().Order()];
+        snapNames = [.. snapshots.SelectMany(s => s.Snaps).Select(p => p.Snap).Distinct().Order()];
+    }
+}
