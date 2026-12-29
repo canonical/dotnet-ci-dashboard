@@ -34,6 +34,8 @@ builder.Services.AddHttpClient("public", c => c.DefaultRequestHeaders.UserAgent.
 builder.Services.AddScoped<PipelineService>();
 builder.Services.AddScoped<LaunchpadService>();
 builder.Services.AddHostedService<WarmupService>();
+builder.Services.AddSingleton<SnapshotStore>();
+builder.Services.AddHostedService<SnapshotCollector>();
 
 // Behind the ingress: trust X-Forwarded-* from any proxy (restrict KnownProxies when deploying).
 builder.Services.Configure<ForwardedHeadersOptions>(o =>
